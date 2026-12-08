@@ -8,7 +8,8 @@ Route::post('/login.php', [SessionController::class, 'store'])->middleware('thro
 Route::post('/logout', [SessionController::class, 'destroy'])->name('logout');
 Route::get('/promos',[PromoController::class, 'index']);
 Route::post('/promos', [PromoController::class, 'store']);
-Route::put('/promos/{id}', [PromoController::class, 'update']);
+Route::put('/promos/{promo_id}', [PromoController::class, 'update']);
+Route::delete('/promos/{promo_id}', [PromoController::class, 'destroy']);
 Route::get('/{page?}', function (string $page = 'index.php') {
     $pages = ['index.php' => ['index', 'Explore Food', 'explore'], 'favorites.php' => ['favorites', 'Favorites', 'favorites'], 'orders.php' => ['orders', 'My Orders', 'orders'], 'vendor.php' => ['vendor', 'Vendor & Seller Portal', 'vendor'], 'welcome.php' => ['welcome', 'Welcome', 'welcome']];
     abort_unless(isset($pages[$page]), 404);
