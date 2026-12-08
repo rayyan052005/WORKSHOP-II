@@ -32,9 +32,9 @@ public function store(Request $request)
     return response()->json($promo, 201);
 }
 
-public function update(Request $request, string $id)
+public function update(Request $request, string $promo_id)
 {
-    $promo = Promo::findOrFail($id);
+    $promo = Promo::findOrFail($promo_id);
 
     $validated = $request->validate([
         'shop_id' => 'required|string|max:10|exists:SHOP,shop_id',
@@ -52,4 +52,14 @@ public function update(Request $request, string $id)
     ]);
 }
 
+public function destroy(string $promo_id)
+    {
+            $promo =
+    Promo::findOrFail($promo_id);
+
+        $promo->delete();
+
+        return response()->json([
+            'message' => 'Promo deleted successfully']);
+    }
 }
