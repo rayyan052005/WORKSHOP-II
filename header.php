@@ -1800,6 +1800,214 @@ $navRiderClass     = $activePage === 'rider'            ? 'nav-item active' : 'n
             color: var(--forest);
         }
 
+        .order-live-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--forest);
+            position: relative;
+            vertical-align: middle;
+            margin-right: 5px;
+        }
+
+        .order-live-dot.is-moving::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(45, 102, 65, 0.55);
+            animation: ufStepRingPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+
+        /* Minimalist Luxury Order Progress Stepper */
+        .uf-stepper-card {
+            background: #fafaf8;
+            border: 1px solid #efede7;
+            border-radius: 16px;
+            padding: 20px 26px 17px;
+            margin: 2px 0;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        }
+
+        .uf-stepper {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            width: 100%;
+        }
+
+        .uf-step-node {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            flex: 0 0 auto;
+            min-width: 68px;
+            position: relative;
+            z-index: 2;
+        }
+
+        .uf-step-circle {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        /* Completed step: solid filled dark circle with crisp white checkmark */
+        .uf-step-node.is-done .uf-step-circle {
+            background: #1e462c;
+            border: 1.5px solid #1e462c;
+            color: #ffffff;
+        }
+
+        /* Active step: white circle with crisp outline + centered dot + moving light halo */
+        .uf-step-node.is-active .uf-step-circle {
+            background: #ffffff;
+            border: 1.5px solid #1e462c;
+            box-shadow: 0 0 0 4px rgba(45, 102, 65, 0.08);
+        }
+
+        .uf-step-node.is-active .uf-step-circle::after {
+            content: '';
+            position: absolute;
+            inset: -5px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(45, 102, 65, 0.45);
+            animation: ufStepRingPulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+            pointer-events: none;
+        }
+
+        .uf-step-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #1e462c;
+            box-shadow: 0 0 10px rgba(45, 102, 65, 0.55);
+            animation: ufStepDotGlow 1.9s ease-in-out infinite;
+        }
+
+        /* Upcoming / Pending step: subtle hollow light ring */
+        .uf-step-node.is-pending .uf-step-circle {
+            background: #ffffff;
+            border: 1.5px solid #e7e5e0;
+        }
+
+        .uf-step-label {
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.01em;
+            color: #8c8a85;
+            text-align: center;
+            line-height: 1.25;
+            white-space: nowrap;
+        }
+
+        .uf-step-node.is-done .uf-step-label {
+            color: #5b635d;
+            font-weight: 500;
+        }
+
+        .uf-step-node.is-active .uf-step-label {
+            color: #1e462c;
+            font-weight: 700;
+        }
+
+        /* Connector line between circles with clean side gaps matching reference */
+        .uf-step-line {
+            flex: 1 1 auto;
+            height: 2px;
+            margin: 16px 8px 0;
+            border-radius: 999px;
+            background: #e9e7e2;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .uf-step-line.is-done {
+            background: #1e462c;
+        }
+
+        /* Moving light gliding smoothly along active/completed tracks (disabled on delivered) */
+        .uf-stepper-card:not(.is-delivered) .uf-step-line.is-done::after {
+            content: '';
+            position: absolute;
+            top: -1px;
+            bottom: -1px;
+            left: -45%;
+            width: 45%;
+            background: linear-gradient(90deg, transparent 0%, rgba(167, 243, 208, 0.7) 45%, rgba(255, 255, 255, 0.98) 65%, transparent 100%);
+            animation: ufStepLightMove 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+
+        .uf-stepper-card:not(.is-delivered) .uf-step-line.is-leading::after {
+            content: '';
+            position: absolute;
+            top: -1px;
+            bottom: -1px;
+            left: -40%;
+            width: 40%;
+            background: linear-gradient(90deg, transparent 0%, rgba(45, 102, 65, 0.55) 55%, rgba(167, 243, 208, 0.85) 75%, transparent 100%);
+            animation: ufStepLightMove 2.1s cubic-bezier(0.4, 0, 0.2, 1) 0.35s infinite;
+        }
+
+        /* Delivered / Completed state: completely calm, zero moving light */
+        .uf-stepper-card.is-delivered .uf-step-circle::after,
+        .uf-stepper-card.is-delivered .uf-step-line::after,
+        .uf-stepper-card.is-delivered .uf-step-dot {
+            animation: none !important;
+            display: none !important;
+        }
+
+        @keyframes ufStepLightMove {
+            0%   { left: -45%; opacity: 0.25; }
+            25%  { opacity: 1; }
+            85%  { opacity: 0.95; }
+            100% { left: 105%; opacity: 0.15; }
+        }
+
+        @keyframes ufStepRingPulse {
+            0%   { transform: scale(0.92); opacity: 0.75; }
+            70%  { transform: scale(1.26); opacity: 0; }
+            100% { transform: scale(1.26); opacity: 0; }
+        }
+
+        @keyframes ufStepDotGlow {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 6px rgba(45, 102, 65, 0.45); }
+            50%      { transform: scale(1.16); box-shadow: 0 0 14px rgba(45, 102, 65, 0.85); }
+        }
+
+        @media (max-width: 640px) {
+            .uf-stepper-card {
+                padding: 16px 12px 14px;
+            }
+            .uf-step-node {
+                min-width: 48px;
+                gap: 7px;
+            }
+            .uf-step-circle {
+                width: 28px;
+                height: 28px;
+            }
+            .uf-step-dot {
+                width: 8px;
+                height: 8px;
+            }
+            .uf-step-line {
+                margin: 13px 4px 0;
+            }
+            .uf-step-label {
+                font-size: 10px;
+                white-space: normal;
+            }
+        }
+
         .order-items-summary {
             display: flex;
             flex-direction: column;

@@ -289,7 +289,10 @@
         <button type="button" class="toast-action" id="toast-btn" onclick="openBagDrawer()">View Bag</button>
     </div>
 
-    <script src="app.js"></script>
+    <?php
+    $appJsVersion = @filemtime(__DIR__ . '/app.js') ?: '1';
+    ?>
+    <script src="app.js?v=<?php echo $appJsVersion; ?>"></script>
     <script src="i18n.js"></script>
     <script>
         window.UNIFOOD_WALLET_BALANCE = 0.00;

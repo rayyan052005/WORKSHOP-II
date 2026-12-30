@@ -1371,27 +1371,62 @@ async function syncMyOrdersFromServer() {
 function buildOrderProgressStepper(o, isDelivery, isCompleted, isCancelled) {
     if (isCancelled) {
         const reason = o.rejectReason ? (' — Reason: ' + String(o.rejectReason).replace(/</g, '&lt;')) : '';
-        return `<div style="background:#fef3f2; border:1px solid #f5c2c0; color:#b42318; border-radius:9px; padding:9px 12px; font-size:12px; font-weight:600; margin:10px 0 4px;">Order rejected by vendor &amp; 100% refunded to your UniFood E-Wallet${reason}</div>`;
+        return `<div style="background:#fef3f2; border:1px solid #f5c2c0; color:#b42318; border-radius:12px; padding:11px 14px; font-size:12.5px; font-weight:600; margin:4px 0;">Order rejected by vendor &amp; 100% refunded to your UniFood E-Wallet${reason}</div>`;
     }
+
     const dbSt = String(o.dbStatus || '').toLowerCase();
-    let step = 2; // Paid + Preparing
-    if (isCompleted || dbSt === 'completed' || dbSt === 'delivered') step = 4;
-    else if (dbSt === 'delivering' || dbSt === 'ready' || String(o.status || '').includes('Ready') || String(o.status || '').includes('On the way')) step = 3;
+    const statusTxt = String(o.status || '').toLowerCase();
 
+    // 5 real stages for Delivery (matching minimalist 5-step bar), 4 stages for Self-Pickup
     const labels = isDelivery
-        ? ['Paid', 'Preparing', 'Out for Delivery', 'Delivered']
-        : ['Paid', 'Preparing', 'Ready at Counter', 'Picked Up'];
+        ? ['Paid', 'Preparing', 'Ready', 'On the Way', 'Delivered']
+        : ['Paid', 'Preparing', 'Ready', 'Picked Up'];
+    const totalSteps = labels.length;
 
-    return `<div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin:12px 0 6px;">` +
-        labels.map((lbl, idx) => {
-            const num = idx + 1;
-            const done = num <= step;
-            const active = num === step && step < 4;
-            return `<div style="text-align:center;">
-                <div style="height:4px; border-radius:999px; background:${done ? '#1e462c' : '#e6dfd0'}; margin-bottom:5px; transition:background 0.25s;"></div>
-                <span style="font-size:10.5px; font-weight:${done ? '700' : '500'}; color:${active ? '#8c6a27' : (done ? '#1e462c' : '#8a8274')};">${num}. ${lbl}</span>
-            </div>`;
-        }).join('') + `</div>`;
+    let activeStep = 2; // Paid is done, Preparing is currently in progress
+    if (isCompleted || dbSt === 'completed' || dbSt === 'delivered') {
+        activeStep = totalSteps + 1; // Every step completed; moving light turns OFF
+    } else if (isDelivery && (dbSt === 'delivering' || statusTxt.includes('on the way') || statusTxt.includes('delivering'))) {
+        activeStep = 4; // Paid, Preparing, Ready done; On the Way is active
+    } else if (dbSt === 'ready' || statusTxt.includes('ready')) {
+        activeStep = 3; // Paid, Preparing done; Ready is active
+    }
+
+    const isDeliveredState = activeStep > totalSteps;
+    const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+    let html = `<div class="uf-stepper-card${isDeliveredState ? ' is-delivered' : ''}"><div class="uf-stepper">`;
+
+    labels.forEach((lbl, idx) => {
+        const num = idx + 1;
+        const isDone = isDeliveredState || num < activeStep;
+        const isActive = !isDeliveredState && num === activeStep;
+        const nodeClass = isDone ? 'is-done' : (isActive ? 'is-active' : 'is-pending');
+
+        const circleInner = isDone
+            ? checkSvg
+            : (isActive ? '<span class="uf-step-dot"></span>' : '');
+
+        html += `
+            <div class="uf-step-node ${nodeClass}">
+                <div class="uf-step-circle">${circleInner}</div>
+                <div class="uf-step-label">${lbl}</div>
+            </div>
+        `;
+
+        if (idx < totalSteps - 1) {
+            let lineClass = 'is-pending';
+            if (isDeliveredState || num < activeStep) {
+                lineClass = 'is-done';
+            } else if (!isDeliveredState && num === activeStep) {
+                lineClass = 'is-leading';
+            }
+            html += `<div class="uf-step-line ${lineClass}"></div>`;
+        }
+    });
+
+    html += `</div></div>`;
+    return html;
 }
 
 function renderOrders() {
@@ -1438,7 +1473,7 @@ function renderOrders() {
                         <div style="font-size:12.5px; color:#3b443d; margin-top:8px;">${locationInfo}</div>
                     </div>
                     <div class="order-status-steps">
-                        <span>● ${isCancelled ? 'Rejected & Refunded' : o.status}</span>
+                        <span><span class="order-live-dot${(!isCompleted && !isCancelled) ? ' is-moving' : ''}"></span>${isCancelled ? 'Rejected & Refunded' : o.status}</span>
                     </div>
                 </div>
                 ${stepperHtml}
