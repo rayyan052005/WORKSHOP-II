@@ -1,8 +1,6 @@
 <?php
-header('Content-Type: application/json; charset=utf-8');
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once __DIR__ . '/auth_guard.php';
+unifood_require_api_auth();
 
 $dsn = sprintf(
     'pgsql:host=%s;port=%s;dbname=%s',
@@ -49,6 +47,46 @@ function processUploadedPhoto($fileKey, $dishId) {
 }
 
 $action = $_REQUEST['action'] ?? ($_SERVER['REQUEST_METHOD'] === 'POST' ? 'add' : 'list');
+if (in_array($action, ['add', 'edit', 'toggle_stock', 'toggle_shop_status'], true)) {
+    unifood_require_api_auth(['seller', 'vendor', 'admin', 'superadmin']);
+}
+
+// Helper: Auto open/close stalls that opted into operating-hours auto_schedule
+function unifood_sync_auto_schedule(PDO $pdo): void {
+    try {
+        date_default_timezone_set('Asia/Kuala_Lumpur');
+        $nowHm = date('H:i');
+        $rows = $pdo->query("SELECT id, opening_time, closing_time, COALESCE(is_open, true) AS is_open FROM sellers WHERE COALESCE(auto_schedule, false) = true")->fetchAll();
+        $upd = $pdo->prepare("UPDATE sellers SET is_open = :o WHERE id = :id");
+        foreach ($rows as $r) {
+            $openT = trim((string)($r['opening_time'] ?? '08:00'));
+            $closeT = trim((string)($r['closing_time'] ?? '22:00'));
+            $shouldBeOpen = ($openT <= $closeT)
+                ? ($nowHm >= $openT && $nowHm < $closeT)
+                : ($nowHm >= $openT || $nowHm < $closeT);
+            if ((bool)$r['is_open'] !== $shouldBeOpen) {
+                $upd->execute(['o' => $shouldBeOpen ? 'true' : 'false', 'id' => (int)$r['id']]);
+            }
+        }
+    } catch (Throwable $e) {
+        // Ignore if columns not yet migrated
+    }
+}
+
+function sanitizeAddonsJson($raw): string {
+    if (!is_string($raw) || trim($raw) === '') return '[]';
+    $dec = json_decode($raw, true);
+    if (!is_array($dec)) return '[]';
+    $clean = [];
+    foreach ($dec as $a) {
+        if (!is_array($a)) continue;
+        $nm = trim((string)($a['name'] ?? ''));
+        if ($nm === '') continue;
+        $pr = max(0.00, round((float)($a['price'] ?? 0), 2));
+        $clean[] = ['name' => mb_substr($nm, 0, 80), 'price' => $pr];
+    }
+    return json_encode($clean);
+}
 
 // 1. LIST MENU ITEMS
 if ($action === 'list') {
@@ -57,8 +95,11 @@ if ($action === 'list') {
         exit;
     }
 
+    unifood_sync_auto_schedule($pdo);
+
     $sellerFilter = isset($_GET['seller_id']) ? intval($_GET['seller_id']) : null;
     $stallFilter = isset($_GET['stall']) ? trim($_GET['stall']) : null;
+    $includeClosed = !empty($_GET['include_closed']);
 
     try {
         $sql = '
@@ -66,17 +107,27 @@ if ($action === 'list') {
                    m.badge, m.description AS desc, m.is_available AS available,
                    COALESCE(m.stock_quantity, 50) AS quantity,
                    m.image_url AS "imageUrl",
-                   s.stall_name AS stall, s.campus_location
+                   COALESCE(m.addons_json, \'[]\') AS "addonsJson",
+                   s.stall_name AS stall, s.campus_location,
+                   COALESCE(s.is_open, true) AS shop_open,
+                   COALESCE(s.prep_offset_mins, 0) AS "prepOffset"
             FROM menu_items m
             LEFT JOIN sellers s ON m.seller_id = s.id
         ';
+        $where = [];
         $params = [];
+        if (!$includeClosed) {
+            $where[] = 'COALESCE(s.is_open, true) = true';
+        }
         if ($sellerFilter) {
-            $sql .= ' WHERE m.seller_id = :sid';
+            $where[] = 'm.seller_id = :sid';
             $params['sid'] = $sellerFilter;
         } elseif ($stallFilter) {
-            $sql .= ' WHERE lower(s.stall_name) LIKE lower(:stall)';
+            $where[] = 'lower(s.stall_name) LIKE lower(:stall)';
             $params['stall'] = '%' . $stallFilter . '%';
+        }
+        if (!empty($where)) {
+            $sql .= ' WHERE ' . implode(' AND ', $where);
         }
         $sql .= ' ORDER BY m.id DESC';
 
@@ -107,15 +158,19 @@ if ($action === 'add') {
     $badge = trim($_POST['badge'] ?? 'NEW ITEM');
     $desc = trim($_POST['description'] ?? 'Freshly prepared at campus stall.');
     $imageUrl = trim($_POST['image_url'] ?? '');
+    $addonsJson = sanitizeAddonsJson($_POST['addons_json'] ?? '[]');
 
     if ($title === '') {
         echo json_encode(['success' => false, 'error' => 'Dish name is required.']);
         exit;
     }
 
-    // Determine current seller ID accurately
+    // Determine current seller ID accurately (Super Admin can specify seller_id)
     $sellerId = 1;
-    if (!empty($_SESSION['seller_id'])) {
+    $isAdminUser = in_array(strtolower($_SESSION['role'] ?? ''), ['admin', 'superadmin'], true);
+    if ($isAdminUser && !empty($_POST['seller_id']) && is_numeric($_POST['seller_id'])) {
+        $sellerId = intval($_POST['seller_id']);
+    } elseif (!empty($_SESSION['seller_id'])) {
         $sellerId = intval($_SESSION['seller_id']);
     } elseif (!empty($_SESSION['user_id']) && strpos($_SESSION['user_id'], 'seller_') === 0) {
         $sellerId = intval(str_replace('seller_', '', $_SESSION['user_id']));
@@ -155,8 +210,8 @@ if ($action === 'add') {
     if ($pdo) {
         try {
             $stmt = $pdo->prepare('
-                INSERT INTO menu_items (seller_id, name, category, price, prep_mins, badge, description, stock_quantity, image_url, is_available)
-                VALUES (:seller_id, :name, :category, :price, :prep, :badge, :desc, :qty, :img, true)
+                INSERT INTO menu_items (seller_id, name, category, price, prep_mins, badge, description, stock_quantity, image_url, addons_json, is_available)
+                VALUES (:seller_id, :name, :category, :price, :prep, :badge, :desc, :qty, :img, :addons, true)
                 RETURNING id
             ');
             $stmt->execute([
@@ -168,13 +223,20 @@ if ($action === 'add') {
                 'badge' => $badge,
                 'desc' => $desc,
                 'qty' => $quantity,
-                'img' => $imageUrl
+                'img' => $imageUrl,
+                'addons' => $addonsJson
             ]);
             $row = $stmt->fetch();
             $dbId = $row['id'] ?? null;
         } catch (Throwable $e) {
             // Error inserting to PostgreSQL
         }
+    }
+
+    // Live sync to Friend's food_delivery_system (MySQL 8 @ 10.242.97.71) with Outbox fallback
+    if ($pdo && is_file(__DIR__ . '/db_sync.php')) {
+        require_once __DIR__ . '/db_sync.php';
+        @dispatchNodeSync('food_delivery_mysql', 'menu_added', 'Added dish: ' . $title, $pdo);
     }
 
     $uniqueId = $dbId ? ('db_' . $dbId) : ('custom_' . time());
@@ -193,6 +255,7 @@ if ($action === 'add') {
             'prepMins' => $prep,
             'quantity' => $quantity,
             'imageUrl' => $imageUrl,
+            'addonsJson' => $addonsJson,
             'rating' => 5.0,
             'popularRank' => 1,
             'desc' => $desc,
@@ -213,6 +276,7 @@ if ($action === 'edit') {
     $badge = trim($_POST['badge'] ?? 'SPECIAL');
     $desc = trim($_POST['description'] ?? '');
     $imageUrl = trim($_POST['image_url'] ?? '');
+    $addonsJson = isset($_POST['addons_json']) ? sanitizeAddonsJson($_POST['addons_json']) : null;
     $available = filter_var($_POST['available'] ?? ($quantity > 0), FILTER_VALIDATE_BOOLEAN);
 
     if ($title === '') {
@@ -237,6 +301,7 @@ if ($action === 'edit') {
                     description = :desc,
                     badge = CASE WHEN :badge != \'\' THEN :badge ELSE badge END,
                     image_url = CASE WHEN :img != \'\' THEN :img ELSE image_url END,
+                    addons_json = COALESCE(:addons, addons_json),
                     is_available = :avail
                 WHERE id = :id
             ');
@@ -248,6 +313,7 @@ if ($action === 'edit') {
                 'desc' => $desc,
                 'badge' => $badge,
                 'img' => $imageUrl,
+                'addons' => $addonsJson,
                 'avail' => ($available && $quantity > 0) ? 'true' : 'false',
                 'id' => intval($rawId)
             ]);
@@ -298,5 +364,65 @@ if ($action === 'toggle_stock') {
     }
 
     echo json_encode(['success' => true, 'available' => $available]);
+    exit;
+}
+
+// 5. TOGGLE SHOP OPEN / CLOSED STATUS (persisted in PostgreSQL sellers.is_open)
+if ($action === 'toggle_shop_status') {
+    $isOpen = filter_var($_POST['is_open'] ?? true, FILTER_VALIDATE_BOOLEAN);
+    $isAdminUser = in_array(strtolower($_SESSION['role'] ?? ''), ['admin', 'superadmin'], true);
+
+    $targetSellerId = !empty($_SESSION['seller_id']) ? (int)$_SESSION['seller_id'] : 1;
+    if ($isAdminUser && !empty($_POST['seller_id']) && is_numeric($_POST['seller_id'])) {
+        $targetSellerId = (int)$_POST['seller_id'];
+    }
+
+    if (!$pdo) {
+        echo json_encode(['success' => false, 'error' => 'Database unavailable.']);
+        exit;
+    }
+
+    try {
+        $stmt = $pdo->prepare('UPDATE sellers SET is_open = :o WHERE id = :id RETURNING id, stall_name, is_open');
+        $stmt->execute(['o' => $isOpen ? 'true' : 'false', 'id' => $targetSellerId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            echo json_encode(['success' => false, 'error' => 'Vendor stall not found.']);
+            exit;
+        }
+        echo json_encode([
+            'success' => true,
+            'seller_id' => (int)$row['id'],
+            'stall_name' => $row['stall_name'],
+            'is_open' => (bool)$row['is_open']
+        ]);
+        // Queue/sync stall open/close status to MariaDB node
+        if (is_file(__DIR__ . '/db_sync.php')) {
+            require_once __DIR__ . '/db_sync.php';
+            @dispatchNodeSync('deliveryfood_mariadb', 'shop_status', $row['stall_name'] . ' -> ' . ($row['is_open'] ? 'OPEN' : 'CLOSED'), $pdo);
+        }
+    } catch (Throwable $e) {
+        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+    }
+    exit;
+}
+
+// 6. GET ALL SHOPS OPEN/CLOSED STATUS
+if ($action === 'shop_statuses') {
+    if (!$pdo) {
+        echo json_encode(['success' => true, 'sellers' => []]);
+        exit;
+    }
+    try {
+        $rows = $pdo->query('SELECT id, stall_name, COALESCE(is_open, true) AS is_open FROM sellers ORDER BY id ASC')->fetchAll();
+        foreach ($rows as &$r) {
+            $r['id'] = (int)$r['id'];
+            $r['is_open'] = (bool)$r['is_open'];
+        }
+        unset($r);
+        echo json_encode(['success' => true, 'sellers' => $rows]);
+    } catch (Throwable $e) {
+        echo json_encode(['success' => false, 'sellers' => [], 'error' => $e->getMessage()]);
+    }
     exit;
 }

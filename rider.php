@@ -1,13 +1,6 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-// Sekat akses jika bukan Rider / Runner (Pelajar dan Vendor akan ditendang ke index.php)
-if (!isset($_SESSION['user_id']) || !isset($_SESSION['role']) || !in_array(strtolower($_SESSION['role']), ['rider', 'runner'])) {
-    header('Location: index.php');
-    exit;
-}
+require_once __DIR__ . '/auth_guard.php';
+unifood_require_login(['rider', 'runner', 'admin', 'superadmin']);
 
 $pageTitle = 'UniFood | Rider & Campus Delivery Hub';
 $activePage = 'rider';
@@ -67,116 +60,73 @@ require_once 'header.php';
    RIDER PORTAL MODERN STYLING (CLEAN & SLEEK)
    ============================================================ */
 
-    /* Hero Banner */
+    /* Rider Header */
     .rider-hero {
-        background: linear-gradient(135deg, #183a24 0%, #204c30 55%, #2a633f 100%);
-        border-radius: 20px;
-        padding: 28px 32px;
-        color: #ffffff;
-        margin-bottom: 24px;
+        background: #fffdf9;
+        border: 1px solid #e4dccb;
+        border-top: 2px solid #c6a052;
+        border-radius: 14px;
+        padding: 22px 26px;
+        color: #181b18;
+        margin-bottom: 22px;
         position: relative;
-        overflow: hidden;
-        box-shadow: 0 12px 36px rgba(24, 58, 36, 0.16);
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
-        gap: 20px;
-    }
-
-    .rider-hero::before {
-        content: '';
-        position: absolute;
-        top: -50px;
-        right: -50px;
-        width: 240px;
-        height: 240px;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(203, 232, 150, 0.15) 0%, rgba(255, 255, 255, 0) 70%);
-        pointer-events: none;
+        gap: 18px;
+        box-shadow: 0 10px 28px rgba(18, 43, 32, 0.045);
     }
 
     .rider-profile-main {
         display: flex;
         align-items: center;
-        gap: 18px;
+        gap: 16px;
     }
 
     .rider-avatar-wrap {
         position: relative;
-        width: 72px;
-        height: 72px;
-        border-radius: 20px;
-        background: rgba(255, 255, 255, 0.14);
-        border: 2px solid rgba(255, 255, 255, 0.28);
-        backdrop-filter: blur(8px);
+        width: 60px;
+        height: 60px;
+        border-radius: 12px;
+        background: #1e462c;
+        border: 1px solid rgba(198, 160, 82, 0.45);
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 32px;
+        color: #e7cb88;
         flex-shrink: 0;
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
         cursor: pointer;
-        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .rider-avatar-wrap:hover {
-        transform: translateY(-2px) scale(1.03);
-        border-color: rgba(255, 255, 255, 0.6);
-        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
     }
 
     .avatar-photo-img {
         width: 100%;
         height: 100%;
-        border-radius: 18px;
+        border-radius: 11px;
         object-fit: cover;
         display: block;
-    }
-
-    .avatar-camera-badge {
-        position: absolute;
-        bottom: -4px;
-        left: -4px;
-        width: 26px;
-        height: 26px;
-        background: #ffffff;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 13px;
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.22);
-        border: 2px solid #1a3824;
-        transition: transform 0.18s ease;
-        z-index: 2;
-    }
-
-    .rider-avatar-wrap:hover .avatar-camera-badge {
-        transform: scale(1.15);
     }
 
     .rider-pulse-dot {
         position: absolute;
         bottom: -3px;
         right: -3px;
-        width: 16px;
-        height: 16px;
+        width: 13px;
+        height: 13px;
         border-radius: 50%;
-        background: #3cd02b;
-        border: 3px solid #183a24;
-        box-shadow: 0 0 10px #3cd02b;
+        background: #22a048;
+        border: 2.5px solid #fffdf9;
     }
 
     .rider-pulse-dot.offline {
-        background: #e04b38;
-        box-shadow: 0 0 8px #e04b38;
+        background: #c93b2b;
     }
 
     .rider-title-block h1 {
-        font-size: 24px;
-        font-weight: 800;
-        color: #ffffff;
+        font-family: var(--font-sans);
+        font-size: 23px;
+        font-weight: 700;
+        color: var(--forest);
         margin: 0 0 4px;
         letter-spacing: -0.4px;
     }
@@ -186,39 +136,38 @@ require_once 'header.php';
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
-        margin-top: 6px;
+        margin-top: 4px;
     }
 
     .hero-pill {
-        font-size: 11.5px;
-        font-weight: 700;
-        padding: 3px 10px;
-        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 3px 9px;
+        border-radius: 6px;
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        background: rgba(255, 255, 255, 0.14);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        color: #f2f7f0;
+        background: #f5f1e8;
+        border: 1px solid #e4dccb;
+        color: #5b554a;
     }
 
     .hero-pill.accent {
-        background: #cbe896;
-        color: #163621;
-        border-color: #cbe896;
-        font-weight: 800;
+        background: #1e462c;
+        color: #f4dfab;
+        border-color: rgba(198, 160, 82, 0.4);
+        font-weight: 600;
     }
 
     /* Duty Switcher Box */
     .rider-duty-card {
-        background: rgba(255, 255, 255, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        backdrop-filter: blur(12px);
-        border-radius: 16px;
-        padding: 14px 20px;
+        background: #f5f1e8;
+        border: 1px solid #e4dccb;
+        border-radius: 10px;
+        padding: 12px 16px;
         display: flex;
         align-items: center;
-        gap: 16px;
+        gap: 14px;
     }
 
     .duty-status-info {
@@ -226,70 +175,70 @@ require_once 'header.php';
     }
 
     .duty-status-info .status-state {
-        font-size: 13.5px;
-        font-weight: 800;
-        color: #ffffff;
+        font-size: 13px;
+        font-weight: 600;
+        color: #181b18;
     }
 
     .duty-status-info .status-desc {
-        font-size: 11px;
-        color: rgba(255, 255, 255, 0.75);
+        font-size: 11.5px;
+        color: #686256;
     }
 
     .toggle-switch-btn {
-        width: 58px;
-        height: 32px;
-        background: #3cd02b;
+        width: 48px;
+        height: 26px;
+        background: #1e462c;
         border-radius: 999px;
         position: relative;
         cursor: pointer;
-        border: none;
-        transition: background 0.25s ease;
-        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.18);
+        border: 1px solid rgba(198, 160, 82, 0.45);
+        transition: background 0.2s ease;
     }
 
     .toggle-switch-btn::after {
         content: '';
         position: absolute;
-        top: 3px;
+        top: 2px;
         right: 3px;
-        width: 26px;
-        height: 26px;
+        width: 20px;
+        height: 20px;
         border-radius: 50%;
-        background: #ffffff;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-        transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        background: #e7cb88;
+        transition: transform 0.2s ease;
     }
 
     .toggle-switch-btn.offline {
-        background: #506555;
+        background: #c7c0b3;
+        border-color: transparent;
     }
 
     .toggle-switch-btn.offline::after {
-        transform: translateX(-26px);
+        background: #ffffff;
+        transform: translateX(-22px);
     }
 
-    /* Modern Stats Row */
+    /* Stats Row */
     .rider-stats-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-        gap: 16px;
-        margin-bottom: 26px;
+        gap: 14px;
+        margin-bottom: 22px;
     }
 
     .rider-stat-box {
-        background: #ffffff;
-        border: 1px solid #e7ebe4;
-        border-radius: 16px;
-        padding: 20px;
+        background: #fffdf9;
+        border: 1px solid #e4dccb;
+        border-radius: 14px;
+        padding: 18px 20px;
         position: relative;
-        transition: transform 0.18s ease, box-shadow 0.18s ease;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        box-shadow: 0 4px 16px rgba(18, 43, 32, 0.035);
     }
 
     .rider-stat-box:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 24px rgba(24, 58, 36, 0.06);
-        border-color: #d1ded0;
+        border-color: #cbb075;
+        box-shadow: 0 10px 26px rgba(18, 43, 32, 0.07);
     }
 
     .rider-stat-box .stat-header {
@@ -299,22 +248,13 @@ require_once 'header.php';
         margin-bottom: 10px;
     }
 
-    .rider-stat-box .stat-icon-wrap {
-        width: 40px;
-        height: 40px;
-        border-radius: 12px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 19px;
-    }
-
     .rider-stat-box .stat-val {
-        font-size: 26px;
-        font-weight: 800;
-        color: var(--text-dark);
+        font-family: var(--font-sans);
+        font-size: 25px;
+        font-weight: 700;
+        color: var(--forest);
         letter-spacing: -0.5px;
-        line-height: 1.1;
+        line-height: 1.15;
         margin-bottom: 4px;
     }
 
@@ -605,15 +545,16 @@ require_once 'header.php';
         position: fixed;
         top: 0;
         left: 0;
-        right: 0;
-        bottom: 0;
+        width: 100vw;
+        height: 100vh;
         background: rgba(14, 30, 19, 0.6);
         backdrop-filter: blur(4px);
         z-index: 9999;
         display: none;
-        align-items: center;
+        align-items: flex-start;
         justify-content: center;
-        padding: 16px;
+        padding: 5vh 16px 24px;
+        overflow-y: auto;
     }
 
     .route-modal-backdrop.open {
@@ -658,31 +599,35 @@ require_once 'header.php';
     }
 </style>
 
-<!-- 1. Rider Hero Banner -->
+<!-- 1. Rider Header -->
 <div class="rider-hero">
     <div class="rider-profile-main">
-        <div class="rider-avatar-wrap" onclick="openAvatarModal()" title="Click to change your rider profile photo">
+        <div class="rider-avatar-wrap" onclick="openAvatarModal()" title="Change rider profile photo">
             <?php if (!empty($riderStats['avatar_url'])): ?>
                 <img src="<?= htmlspecialchars($riderStats['avatar_url'], ENT_QUOTES, 'UTF-8') ?>" alt="Rider Profile"
                     class="avatar-photo-img" id="hero-avatar-img">
             <?php else: ?>
-                <span id="hero-avatar-placeholder">🛵</span>
+                <span id="hero-avatar-placeholder" style="display:flex; align-items:center; justify-content:center;">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"></circle><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="15" cy="5" r="1"></circle><path d="M12 17.5V14l-3-3 4-3 2 3h2"></path></svg>
+                </span>
             <?php endif; ?>
-            <span class="avatar-camera-badge" title="Change Photo">📷</span>
             <span class="rider-pulse-dot" id="avatar-pulse"></span>
         </div>
         <div class="rider-title-block">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <h1><?= htmlspecialchars($riderName, ENT_QUOTES, 'UTF-8') ?></h1>
-                <span class="hero-pill accent">CAMPUS RUNNER</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <h1 id="rider-hero-name"><?= htmlspecialchars($riderName, ENT_QUOTES, 'UTF-8') ?></h1>
+                <span class="hero-pill accent">Campus Runner</span>
                 <button type="button" onclick="openAvatarModal()"
-                    style="background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.3); color:#ffffff; font-size:11px; font-weight:700; padding:3px 9px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; backdrop-filter:blur(4px); transition:background 0.2s;"
-                    title="Update Photo">📷 Edit Photo</button>
+                    style="background:#ffffff; border:1px solid #dfddd6; color:#1a1e1b; font-size:12px; font-weight:600; padding:4px 10px; border-radius:7px; cursor:pointer;"
+                    title="Update photo">Change photo</button>
+                <button type="button" onclick="openProfileModal()"
+                    style="background:#ffffff; border:1px solid #dfddd6; color:#1a1e1b; font-size:12px; font-weight:600; padding:4px 10px; border-radius:7px; cursor:pointer;"
+                    title="Edit rider profile details">Edit profile</button>
             </div>
             <div class="rider-tags-row">
-                <span class="hero-pill">🛵 <?= htmlspecialchars($riderVehicle, ENT_QUOTES, 'UTF-8') ?></span>
-                <span class="hero-pill">📍 <?= htmlspecialchars($riderStats['zone'], ENT_QUOTES, 'UTF-8') ?></span>
-                <span class="hero-pill">⚡ Fast Dispatch (~3-5 mins)</span>
+                <span class="hero-pill" id="rider-hero-vehicle"><?= htmlspecialchars($riderVehicle, ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="hero-pill" id="rider-hero-zone"><?= htmlspecialchars($riderStats['zone'], ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="hero-pill">Est. 3–5 min campus trips</span>
             </div>
         </div>
     </div>
@@ -690,136 +635,133 @@ require_once 'header.php';
     <!-- Duty Control Toggle Box -->
     <div class="rider-duty-card">
         <div class="duty-status-info">
-            <div class="status-state" id="runner-duty-label">On Duty · Receiving Orders</div>
-            <div class="status-desc" id="runner-duty-desc">Ready for pickup at UTeM cafes</div>
+            <div class="status-state" id="runner-duty-label">On Duty</div>
+            <div class="status-desc" id="runner-duty-desc">Accepting delivery jobs</div>
         </div>
         <button type="button" class="toggle-switch-btn" id="runner-toggle-btn" onclick="toggleDutyStatus()"
-            title="Toggle Duty Status"></button>
+            title="Toggle duty status"></button>
     </div>
 </div>
 
-<!-- 2. Modern Metric Cards -->
+<!-- 2. Metric Cards -->
 <div class="rider-stats-grid">
-    <div class="rider-stat-box">
+    <div class="rider-stat-box" onclick="openEWalletModal()" style="cursor:pointer;" title="Open Rider UniFood E-Wallet">
         <div class="stat-header">
-            <div class="stat-icon-wrap" style="background:#eaf6e7; color:#236b32;">💰</div>
-            <span
-                style="font-size:11px; font-weight:800; background:#e8f4e6; color:#1e5a2c; padding:2px 8px; border-radius:999px;">+RM
-                2.00 / drop</span>
+            <span style="font-size:12px; font-weight:600; color:#616962;">Rider E-Wallet</span>
+            <span style="font-size:11px; font-weight:600; background:#edf3ea; color:#1e462c; padding:2px 7px; border-radius:6px;">Distance payout</span>
         </div>
         <div class="stat-val" id="stat-earnings">RM <?= number_format($riderStats['earnings_today'], 2) ?></div>
-        <div class="stat-name">Today's Runner Earnings</div>
+        <div class="stat-name">Available balance</div>
     </div>
 
     <div class="rider-stat-box">
         <div class="stat-header">
-            <div class="stat-icon-wrap" style="background:#fff3e6; color:#c85a28;">🛵</div>
-            <span
-                style="font-size:11px; font-weight:800; background:#fff2e6; color:#b84918; padding:2px 8px; border-radius:999px;"
-                id="badge-in-transit">Live</span>
+            <span style="font-size:12px; font-weight:600; color:#616962;">In transit</span>
+            <span style="font-size:11px; font-weight:600; background:#f8efe8; color:#a3461a; padding:2px 7px; border-radius:6px;" id="badge-in-transit">Active</span>
         </div>
         <div class="stat-val" id="stat-active-count">0</div>
-        <div class="stat-name">Active Orders in Transit</div>
+        <div class="stat-name">Active deliveries</div>
     </div>
 
     <div class="rider-stat-box">
         <div class="stat-header">
-            <div class="stat-icon-wrap" style="background:#e6f1fc; color:#1e65b8;">⚡</div>
-            <span
-                style="font-size:11px; font-weight:800; background:#e6f1fc; color:#1e65b8; padding:2px 8px; border-radius:999px;">Ready
-                at Stalls</span>
+            <span style="font-size:12px; font-weight:600; color:#616962;">Pickup queue</span>
+            <span style="font-size:11px; font-weight:600; background:#edf2f8; color:#1f528c; padding:2px 7px; border-radius:6px;">Ready</span>
         </div>
         <div class="stat-val" id="stat-available-count">0</div>
-        <div class="stat-name">Available Jobs to Claim</div>
+        <div class="stat-name">Available jobs</div>
     </div>
 
-    <div class="rider-stat-box">
+    <div class="rider-stat-box" onclick="switchRiderTab('reviews')" style="cursor:pointer;" title="Read customer reviews">
         <div class="stat-header">
-            <div class="stat-icon-wrap" style="background:#fef7e6; color:#b87d00;">⭐</div>
-            <span
-                style="font-size:11px; font-weight:800; background:#fef7e6; color:#9c6a00; padding:2px 8px; border-radius:999px;">99.2%
-                On Time</span>
+            <span style="font-size:12px; font-weight:600; color:#616962;">Rating</span>
+            <span id="rider-stat-rating-badge" style="font-size:11px; font-weight:600; background:#fbf4e4; color:#8a5a00; padding:2px 7px; border-radius:6px;">Reviews</span>
         </div>
-        <div class="stat-val"><?= number_format($riderStats['rating'], 1) ?> <small
-                style="font-size:14px; color:#839385;">/ 5.0</small></div>
-        <div class="stat-name">Customer Rating</div>
+        <div class="stat-val"><span id="rider-stat-rating"><?= number_format($riderStats['rating'], 1) ?></span> <small style="font-size:14px; color:#616962; font-weight:500;">/ 5.0</small></div>
+        <div class="stat-name">Customer rating</div>
     </div>
 </div>
 
-<!-- 3. Segmented Navigation Tabs -->
+<!-- 3. Navigation Tabs -->
 <div class="rider-nav-tabs">
     <button type="button" class="rider-tab-btn active" id="tab-btn-available" onclick="switchRiderTab('available')">
-        <span>⚡ Available Delivery Jobs</span>
+        <span>Available Jobs</span>
         <span class="tab-badge-pill" id="tab-avail-counter">0</span>
     </button>
     <button type="button" class="rider-tab-btn" id="tab-btn-active" onclick="switchRiderTab('active')">
-        <span>🛵 My Active Missions</span>
+        <span>Active Deliveries</span>
         <span class="tab-badge-pill" id="tab-active-counter">0</span>
     </button>
     <button type="button" class="rider-tab-btn" id="tab-btn-history" onclick="switchRiderTab('history')">
-        <span>✓ Completed History</span>
+        <span>Completed</span>
         <span class="tab-badge-pill" id="tab-history-counter"><?= (int)$riderStats['total_delivered'] ?></span>
+    </button>
+    <button type="button" class="rider-tab-btn" id="tab-btn-reviews" onclick="switchRiderTab('reviews')">
+        <span>Reviews</span>
+        <span class="tab-badge-pill" id="tab-reviews-counter">0</span>
     </button>
 </div>
 
 <!-- SECTION 1: AVAILABLE JOBS -->
 <section id="section-available">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
         <div>
-            <h3 style="font-size:16px; font-weight:800; color:var(--text-dark); margin:0 0 2px;">Orders Waiting for
-                Campus Runner</h3>
-            <p style="font-size:12.5px; color:#68796b; margin:0;">Stalls have cooked and packed these orders. Claim a
-                delivery to earn your runner fee:</p>
+            <h3 style="font-size:16px; font-weight:700; color:var(--text-dark); margin:0 0 2px;">Ready for pickup</h3>
+            <p style="font-size:12.5px; color:#616962; margin:0;">Claim a packed order from a campus stall to earn the distance-based delivery fee.</p>
         </div>
-        <button type="button" class="btn-action-outline" onclick="fetchLiveJobs()">
-            <span>🔄 Refresh</span>
-        </button>
+        <button type="button" class="btn-action-outline" onclick="fetchLiveJobs()">Refresh</button>
     </div>
     <div class="rider-jobs-grid" id="available-jobs-container"></div>
 </section>
 
-<!-- SECTION 2: ACTIVE MISSIONS -->
+<!-- SECTION 2: ACTIVE DELIVERIES -->
 <section id="section-active" style="display:none;">
-    <div style="margin-bottom:16px;">
-        <h3 style="font-size:16px; font-weight:800; color:var(--text-dark); margin:0 0 2px;">Deliveries in Progress</h3>
-        <p style="font-size:12.5px; color:#68796b; margin:0;">Pick up package at stall, verify order code, and deliver
-            to student destination:</p>
+    <div style="margin-bottom:14px;">
+        <h3 style="font-size:16px; font-weight:700; color:var(--text-dark); margin:0 0 2px;">Deliveries in progress</h3>
+        <p style="font-size:12.5px; color:#616962; margin:0;">Collect from the stall counter, verify the order code, and deliver to the customer.</p>
     </div>
     <div class="rider-jobs-grid" id="active-deliveries-container"></div>
 </section>
 
 <!-- SECTION 3: COMPLETED DELIVERIES -->
 <section id="section-history" style="display:none;">
-    <div style="margin-bottom:16px;">
-        <h3 style="font-size:16px; font-weight:800; color:var(--text-dark); margin:0 0 2px;">Delivery Receipts &
-            Earnings</h3>
-        <p style="font-size:12.5px; color:#68796b; margin:0;">Deliveries successfully completed across campus today:</p>
+    <div style="margin-bottom:14px;">
+        <h3 style="font-size:16px; font-weight:700; color:var(--text-dark); margin:0 0 2px;">Completed deliveries</h3>
+        <p style="font-size:12.5px; color:#616962; margin:0;">Recent campus deliveries completed by your account.</p>
     </div>
     <div style="display:flex; flex-direction:column; gap:10px;" id="history-container"></div>
+</section>
+
+<!-- SECTION 4: CUSTOMER REVIEWS -->
+<section id="section-reviews" style="display:none; margin-bottom:24px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <div>
+            <h3 style="font-size:16px; font-weight:700; color:var(--text-dark); margin:0 0 2px;">Customer reviews</h3>
+            <p style="font-size:12.5px; color:#616962; margin:0;">Ratings and comments from campus customers.</p>
+        </div>
+        <button type="button" class="btn-action-outline" onclick="loadRiderReviews()">Refresh</button>
+    </div>
+    <div id="rider-reviews-list" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px;"></div>
 </section>
 
 <!-- Modal: Quick Campus Route Preview -->
 <div class="route-modal-backdrop" id="route-modal" onclick="if(event.target===this) closeRouteModal()">
     <div class="route-modal-card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:20px;">🗺️</span>
-                <h4 style="font-size:16px; font-weight:800; color:var(--text-dark); margin:0;">Campus Dispatch Route
-                </h4>
-            </div>
+            <h4 style="font-size:16px; font-weight:700; color:var(--text-dark); margin:0;">Campus route</h4>
             <button type="button" onclick="closeRouteModal()"
-                style="background:none; border:none; font-size:18px; cursor:pointer; color:#78867a;">✕</button>
+                style="background:none; border:none; font-size:18px; cursor:pointer; color:#616962;">✕</button>
         </div>
 
-        <div style="background:#f4f8f2; border-radius:14px; padding:16px; margin-bottom:16px;">
+        <div style="background:#f7f6f2; border:1px solid #e5e3dc; border-radius:10px; padding:16px; margin-bottom:16px;">
             <div class="route-stepper" style="margin-bottom:0;">
                 <div class="step-node">
-                    <span class="step-dot pickup">🏪</span>
+                    <span class="step-dot pickup">1</span>
                     <div class="step-title" id="modal-pickup-title">Cafe Abang Mirul</div>
                     <div class="step-subtitle">Collect package from stall counter</div>
                 </div>
                 <div class="step-node">
-                    <span class="step-dot drop">📍</span>
+                    <span class="step-dot drop">2</span>
                     <div class="step-title" id="modal-drop-title">Kolej Satria, Block B</div>
                     <div class="step-subtitle" id="modal-drop-desc">Customer: Ahmad Faiz</div>
                 </div>
@@ -827,8 +769,8 @@ require_once 'header.php';
         </div>
 
         <div
-            style="font-size:12px; color:#506052; line-height:1.5; margin-bottom:20px; background:#f9faf8; border:1px solid #e5ebe2; border-radius:12px; padding:12px;">
-            🛵 <strong>Fast Route:</strong> Via Jalan Lingkar Kampus Barat. Estimated transit time: <strong>3–4
+            style="font-size:12.5px; color:#4b534c; line-height:1.5; margin-bottom:20px; background:#f7f6f2; border:1px solid #e5e3dc; border-radius:10px; padding:12px;">
+            <strong>Suggested route:</strong> Via Jalan Lingkar Kampus Barat. Estimated trip time: <strong>3–4
                 minutes</strong>. Please ride safely within campus 30 km/h speed limits.
         </div>
 
@@ -951,10 +893,54 @@ require_once 'header.php';
         document.getElementById('section-available').style.display = tab === 'available' ? 'block' : 'none';
         document.getElementById('section-active').style.display = tab === 'active' ? 'block' : 'none';
         document.getElementById('section-history').style.display = tab === 'history' ? 'block' : 'none';
+        const revSec = document.getElementById('section-reviews');
+        if (revSec) revSec.style.display = tab === 'reviews' ? 'block' : 'none';
 
         if (tab === 'available') document.getElementById('tab-btn-available').classList.add('active');
         if (tab === 'active') document.getElementById('tab-btn-active').classList.add('active');
         if (tab === 'history') document.getElementById('tab-btn-history').classList.add('active');
+        if (tab === 'reviews') {
+            document.getElementById('tab-btn-reviews').classList.add('active');
+            loadRiderReviews();
+        }
+    }
+
+    async function loadRiderReviews() {
+        const box = document.getElementById('rider-reviews-list');
+        const cntEl = document.getElementById('tab-reviews-counter');
+        const ratingEl = document.getElementById('rider-stat-rating');
+        const badgeEl = document.getElementById('rider-stat-rating-badge');
+        if (!box) return;
+        try {
+            const res = await fetch('api_review.php?action=list&target_type=rider&target_id=' + encodeURIComponent(CURRENT_RIDER_ID) + '&_=' + Date.now());
+            const data = await res.json();
+            const list = (data && data.reviews) ? data.reviews : [];
+            if (cntEl) cntEl.textContent = list.length;
+            if (list.length && ratingEl) ratingEl.textContent = Number(data.average_rating || 5.0).toFixed(1);
+            if (badgeEl) badgeEl.textContent = list.length ? (list.length + ' review' + (list.length > 1 ? 's' : '')) : 'No reviews yet';
+
+            if (!list.length) {
+                box.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:34px; background:#ffffff; border:1px dashed #cdd8c9; border-radius:16px; color:#6b776d;">No customer reviews yet. Deliver orders to earn 5-star ratings!</div>';
+                return;
+            }
+            box.innerHTML = list.map(r => {
+                const stars = '★'.repeat(Number(r.rating)) + '☆'.repeat(Math.max(0, 5 - Number(r.rating)));
+                const safeComment = String(r.comment || 'Fast and friendly delivery!').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                return `
+                    <div style="background:#ffffff; border:1.5px solid #e2e9de; border-radius:16px; padding:16px; display:flex; flex-direction:column; gap:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <strong style="font-size:13.5px; color:#16231a;">🎓 ${r.reviewer_name}</strong>
+                            <span style="color:#f5a623; font-size:14px; letter-spacing:1px;">${stars}</span>
+                        </div>
+                        <p style="margin:0; font-size:13px; color:#394a3d; line-height:1.5;">"${safeComment}"</p>
+                        <div style="display:flex; justify-content:space-between; font-size:11px; color:#748577; margin-top:auto; padding-top:6px; border-top:1px solid #f0f4ee;">
+                            <span>${r.order_code ? 'Order #' + r.order_code : 'Direct Rider Review'}</span>
+                            <span>${r.created_fmt || ''}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        } catch (e) {}
     }
 
     function renderRiderUI() {
@@ -977,13 +963,20 @@ require_once 'header.php';
                 </div>
             `;
         } else {
-            availContainer.innerHTML = availableJobs.map((job, idx) => `
+            availContainer.innerHTML = availableJobs.map((job, idx) => {
+                const isReadyForPickup = job.status === 'ready';
+                return `
                 <div class="job-card">
                     <div>
                         <div class="job-card-top">
                             <div>
-                                <div class="job-code">🛵 Order #${job.code}</div>
-                                <div class="job-placed">Placed at ${job.placedAt} · Ready for collection</div>
+                                <div class="job-code" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <span>🛵 Order #${job.code}</span>
+                                    <span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isReadyForPickup ? '#e8f4e6' : '#fff3e6'}; color:${isReadyForPickup ? '#1e5a2c' : '#b84918'};">
+                                        ${isReadyForPickup ? '⚡ READY FOR PICKUP' : '🍳 VENDOR PREPARING'}
+                                    </span>
+                                </div>
+                                <div class="job-placed">Placed at ${job.placedAt} · ${isReadyForPickup ? 'Meal packed & ready at counter' : 'Waiting for vendor to mark as Ready'}</div>
                             </div>
                             <span class="payout-tag">+RM ${Number(job.fee).toFixed(2)} Fee</span>
                         </div>
@@ -993,7 +986,7 @@ require_once 'header.php';
                             <div class="step-node">
                                 <span class="step-dot pickup">🏪</span>
                                 <div class="step-title">${job.stall}</div>
-                                <div class="step-subtitle">Collect packaged meal from vendor counter</div>
+                                <div class="step-subtitle">${isReadyForPickup ? '✓ Ready for pickup at vendor counter' : '⏳ Kitchen is preparing this order...'}</div>
                             </div>
                             <div class="step-node">
                                 <span class="step-dot drop">📍</span>
@@ -1014,12 +1007,22 @@ require_once 'header.php';
                         <button type="button" class="btn-action-outline" onclick="openRouteModal('${job.stall}', '${job.dropSpot}', '${job.customer}')">
                             🗺️ Route
                         </button>
-                        <button type="button" class="btn-action-primary" onclick="acceptDeliveryJob(${idx})">
-                            Accept Job (+RM ${Number(job.fee).toFixed(2)}) 🛵
+                        <button type="button" class="btn-action-outline" onclick="openOrderChatModal('${job.code}', '${job.customer}', 'rider')" style="border-color:#b8d8b2; color:#1e5a2c; background:#f2f9f0;">
+                            💬 Chat
                         </button>
+                        ${isReadyForPickup ? `
+                            <button type="button" class="btn-action-primary" onclick="acceptDeliveryJob(${idx})">
+                                Accept & Pick Up (+RM ${Number(job.fee).toFixed(2)}) 🛵
+                            </button>
+                        ` : `
+                            <button type="button" class="btn-action-primary" disabled style="background:#95a397; cursor:not-allowed; opacity:0.75;" title="Wait for the vendor to mark this order as Ready">
+                                ⏳ Waiting for Vendor Ready...
+                            </button>
+                        `}
                     </div>
                 </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         // 2. Render Active Missions
@@ -1036,6 +1039,7 @@ require_once 'header.php';
         } else {
             activeContainer.innerHTML = activeDeliveries.map((del, idx) => {
                 const isInTransit = del.status === 'delivering';
+                const isReadyForPickup = del.status === 'ready';
                 return `
                     <div class="job-card active-mission">
                         <div>
@@ -1043,8 +1047,8 @@ require_once 'header.php';
                                 <div>
                                     <div class="job-code" style="display:flex; align-items:center; gap:6px;">
                                         <span>Order #${del.code}</span>
-                                        <span style="font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isInTransit ? '#e8f4e6' : '#fff3e6'}; color:${isInTransit ? '#1e5a2c' : '#b84918'};">
-                                            ${isInTransit ? '🚀 ON THE WAY' : '📦 READY AT STALL'}
+                                        <span style="font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isInTransit ? '#e8f4e6' : (isReadyForPickup ? '#e6f1fc' : '#fff3e6')}; color:${isInTransit ? '#1e5a2c' : (isReadyForPickup ? '#1e65b8' : '#b84918')};">
+                                            ${isInTransit ? '🚀 ON THE WAY' : (isReadyForPickup ? '⚡ READY FOR PICKUP' : '🍳 VENDOR PREPARING')}
                                         </span>
                                     </div>
                                     <div class="job-placed">Assigned to You · Estimated ride: ${del.estTime}</div>
@@ -1056,7 +1060,7 @@ require_once 'header.php';
                                 <div class="step-node">
                                     <span class="step-dot pickup">🏪</span>
                                     <div class="step-title">${del.stall}</div>
-                                    <div class="step-subtitle">${isInTransit ? '✓ Package collected' : 'Waiting at stall counter for pickup'}</div>
+                                    <div class="step-subtitle">${isInTransit ? '✓ Package collected' : (isReadyForPickup ? 'Ready at stall counter for pickup' : '⏳ Waiting for vendor to mark order as Ready')}</div>
                                 </div>
                                 <div class="step-node">
                                     <span class="step-dot drop">📍</span>
@@ -1073,26 +1077,35 @@ require_once 'header.php';
                         </div>
 
                         <div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
                                 <span style="font-size:12px; color:#68796b;">Contact Student:</span>
-                                <a href="tel:${del.phone}" class="btn-action-outline" style="padding:4px 10px; font-size:11.5px;">
-                                    📞 Call ${del.phone}
-                                </a>
+                                <div style="display:flex; gap:6px;">
+                                    <button type="button" class="btn-action-outline" onclick="openOrderChatModal('${del.code}', '${del.customer}', 'rider')" style="padding:4px 10px; font-size:11.5px; border-color:#b8d8b2; color:#1e5a2c; background:#f2f9f0;">
+                                        💬 Chat with Customer
+                                    </button>
+                                    <a href="tel:${del.phone}" class="btn-action-outline" style="padding:4px 10px; font-size:11.5px;">
+                                        📞 Call ${del.phone}
+                                    </a>
+                                </div>
                             </div>
 
                             <div class="job-actions-row" style="padding-top:8px;">
                                 <button type="button" class="btn-action-outline" onclick="openRouteModal('${del.stall}', '${del.dropSpot}', '${del.customer}')">
                                     🗺️ Route
                                 </button>
-                                ${!isInTransit ? `
+                                ${isInTransit ? `
+                                    <button type="button" class="btn-action-success" onclick="completeDelivery(${idx})">
+                                        Mark Delivered to Customer ✓
+                                    </button>
+                                ` : (isReadyForPickup ? `
                                     <button type="button" class="btn-action-primary" onclick="pickUpOrder(${idx})">
                                         Confirm Picked Up from Cafe ➔
                                     </button>
                                 ` : `
-                                    <button type="button" class="btn-action-success" onclick="completeDelivery(${idx})">
-                                        Mark Delivered to Customer ✓
+                                    <button type="button" class="btn-action-primary" disabled style="background:#95a397; cursor:not-allowed; opacity:0.75;">
+                                        ⏳ Waiting for Vendor Ready...
                                     </button>
-                                `}
+                                `)}
                             </div>
                         </div>
                     </div>
@@ -1115,7 +1128,7 @@ require_once 'header.php';
                 <div style="background:#ffffff; border:1px solid #e7ebe4; border-radius:14px; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; transition:box-shadow 0.18s ease;">
                     <div>
                         <div style="display:flex; align-items:center; gap:8px;">
-                            <span style="font-size:13px; font-weight:800; color:#1e3d29;">✓ Delivered Order #${h.code}</span>
+                            <span style="font-size:13px; font-weight:800; color:#1e462c;">✓ Delivered Order #${h.code}</span>
                             <span style="font-size:11.5px; color:#78867a;">${h.deliveredAt || 'Earlier today'}</span>
                         </div>
                         <div style="font-size:12px; color:#506052; margin-top:4px;">
@@ -1145,44 +1158,68 @@ require_once 'header.php';
         } catch (e) { }
     }
 
-    function acceptDeliveryJob(idx) {
-        const job = availableJobs.splice(idx, 1)[0];
+    async function acceptDeliveryJob(idx) {
+        const job = availableJobs[idx];
         if (!job) return;
 
-        job.status = 'ready';
-        activeDeliveries.unshift(job);
-        updateLocalOrderState(job.code, 'accepted', 'Runner assigned · Heading to stall 🛵');
-        renderRiderUI();
-        switchRiderTab('active');
-        showToast(`🛵 Mission accepted! Ride to ${job.stall} for pickup.`, null);
+        if (job.status !== 'ready') {
+            showToast(`⏳ Cannot pick up yet! Wait for the vendor to mark Order #${job.code} as Ready ⚡.`, null);
+            return;
+        }
 
         try {
             const fd = new FormData();
             fd.append('action', 'accept');
             fd.append('order_code', job.code);
             fd.append('order_id', job.id || 0);
-            fetch('api_rider.php', { method: 'POST', body: fd });
+            const res = await fetch('api_rider.php', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!data.success) {
+                showToast('⚠️ ' + (data.error || 'Vendor has not marked this order as Ready yet.'), null);
+                fetchLiveJobs(true);
+                return;
+            }
         } catch (e) { }
+
+        availableJobs.splice(idx, 1);
+        job.status = 'ready';
+        activeDeliveries.unshift(job);
+        updateLocalOrderState(job.code, 'accepted', 'Runner assigned · Heading to stall 🛵');
+        renderRiderUI();
+        switchRiderTab('active');
+        showToast(`🛵 Mission accepted! Ride to ${job.stall} for pickup.`, null);
     }
 
-    function pickUpOrder(idx) {
+    async function pickUpOrder(idx) {
         const del = activeDeliveries[idx];
         if (!del) return;
-        del.status = 'delivering';
-        updateLocalOrderState(del.code, 'delivering', 'Out for delivery · Runner on the way 🛵');
-        renderRiderUI();
-        showToast(`📦 Order #${del.code} picked up! On the way to ${del.dropSpot}.`, null);
+
+        if (del.status !== 'ready') {
+            showToast(`⏳ Cannot pick up yet! Wait for the vendor to mark Order #${del.code} as Ready ⚡.`, null);
+            return;
+        }
 
         try {
             const fd = new FormData();
             fd.append('action', 'pickup');
             fd.append('order_code', del.code);
             fd.append('order_id', del.id || 0);
-            fetch('api_rider.php', { method: 'POST', body: fd });
+            const res = await fetch('api_rider.php', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!data.success) {
+                showToast('⚠️ ' + (data.error || 'Vendor has not marked this order as Ready yet.'), null);
+                fetchLiveJobs(true);
+                return;
+            }
         } catch (e) { }
+
+        del.status = 'delivering';
+        updateLocalOrderState(del.code, 'delivering', 'Out for delivery · Runner on the way 🛵');
+        renderRiderUI();
+        showToast(`📦 Order #${del.code} picked up! On the way to ${del.dropSpot}.`, null);
     }
 
-    function completeDelivery(idx) {
+    async function completeDelivery(idx) {
         const del = activeDeliveries.splice(idx, 1)[0];
         if (!del) return;
 
@@ -1200,15 +1237,24 @@ require_once 'header.php';
         renderRiderUI();
         const histCounter = document.getElementById('tab-history-counter');
         if (histCounter) histCounter.textContent = completedDeliveries.length;
-        showToast(`🎉 Order #${del.code} delivered successfully! +RM ${Number(del.fee).toFixed(2)} added to your wallet.`, null);
 
         try {
             const fd = new FormData();
             fd.append('action', 'deliver');
             fd.append('order_code', del.code);
             fd.append('order_id', del.id || 0);
-            fetch('api_rider.php', { method: 'POST', body: fd });
+            const res = await fetch('api_rider.php', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data && data.rider_wallet_balance !== undefined) {
+                todayEarnings = parseFloat(data.rider_wallet_balance) || todayEarnings;
+                renderRiderUI();
+            }
+            if (typeof refreshWalletBalance === 'function') {
+                await refreshWalletBalance();
+            }
         } catch (e) { }
+
+        showToast(`💳 Order #${del.code} delivered! +RM ${Number(del.fee).toFixed(2)} delivery fee automatically transferred to your UniFood E-Wallet.`, null);
     }
 
     function openRouteModal(pickup, drop, customer) {
@@ -1226,8 +1272,16 @@ require_once 'header.php';
 
     async function fetchLiveJobs(silent = false) {
         try {
-            // 1. Backfill any browser-stored orders (delivery or pickup) into backend DB if not synced yet
+            // 1. Backfill any browser-stored orders into backend DB & sync vendor ready status
             const localOrders = JSON.parse(localStorage.getItem('unifood_orders') || '[]');
+            const vendorQueue = JSON.parse(localStorage.getItem('unifood_vendor_orders') || '[]');
+            const vendorStatusMap = {};
+            vendorQueue.forEach(vo => {
+                if (vo && vo.code && vo.status) {
+                    vendorStatusMap[vo.code] = vo.status;
+                }
+            });
+
             for (const lo of localOrders) {
                 if (lo && lo.code && lo.mode === 'delivery' && !lo.dbSynced) {
                     const itemsText = lo.itemsSummary || (Array.isArray(lo.items) ? lo.items.map(i => `${i.qty}x ${i.title}`).join(', ') : 'Prepared campus meal package');
@@ -1243,8 +1297,17 @@ require_once 'header.php';
                     fd.append('customer_name', lo.customerName || 'Campus Student');
                     fd.append('items_summary', itemsText);
                     fd.append('stall_name', stallName);
+                    fd.append('is_backfill', '1');
                     await fetch('api_rider.php', { method: 'POST', body: fd });
                     lo.dbSynced = true;
+                }
+                if (lo && lo.code && (lo.vendorStatus === 'ready' || vendorStatusMap[lo.code] === 'ready') && !lo.readySynced) {
+                    const fdReady = new FormData();
+                    fdReady.append('action', 'vendor_status');
+                    fdReady.append('order_code', lo.code);
+                    fdReady.append('status', 'ready');
+                    await fetch('api_rider.php', { method: 'POST', body: fdReady });
+                    lo.readySynced = true;
                 }
             }
             localStorage.setItem('unifood_orders', JSON.stringify(localOrders));
@@ -1253,21 +1316,27 @@ require_once 'header.php';
             const res = await fetch('api_rider.php?action=list');
             const data = await res.json();
             if (data.success) {
-                const mapJob = (j) => ({
-                    id: j.id,
-                    code: j.order_code,
-                    stall: (j.stall_name || 'Cafe Abang Mirul') + ' · ' + (j.campus_location || 'Main Campus'),
-                    dropSpot: j.delivery_spot || 'Kolej Kediaman Satria',
-                    customer: j.customer_name || 'Campus Student',
-                    phone: j.customer_phone || '012-3456789',
-                    note: j.delivery_note || '',
-                    items: j.items_summary || 'Prepared campus meal package',
-                    orderTotal: parseFloat(j.total_amount) || 0,
-                    fee: parseFloat(j.delivery_fee) || 2.00,
-                    estTime: '3–5 mins ride',
-                    placedAt: j.placed_at || 'Just now',
-                    status: j.status === 'delivering' ? 'delivering' : 'ready'
-                });
+                const mapJob = (j) => {
+                    let st = j.status || 'preparing';
+                    if (st !== 'delivering' && st !== 'completed' && vendorStatusMap[j.order_code] === 'ready') {
+                        st = 'ready';
+                    }
+                    return {
+                        id: j.id,
+                        code: j.order_code,
+                        stall: (j.stall_name || 'Cafe Abang Mirul') + ' · ' + (j.campus_location || 'Main Campus'),
+                        dropSpot: j.delivery_spot || 'Kolej Kediaman Satria',
+                        customer: j.customer_name || 'Campus Student',
+                        phone: j.customer_phone || '012-3456789',
+                        note: j.delivery_note || '',
+                        items: j.items_summary || 'Prepared campus meal package',
+                        orderTotal: parseFloat(j.total_amount) || 0,
+                        fee: parseFloat(j.delivery_fee) || 2.00,
+                        estTime: '3–5 mins ride',
+                        placedAt: j.placed_at || 'Just now',
+                        status: st
+                    };
+                };
 
                 availableJobs = Array.isArray(data.available) ? data.available.map(mapJob) : [];
                 activeDeliveries = Array.isArray(data.active) ? data.active.map(mapJob) : [];
@@ -1457,6 +1526,12 @@ require_once 'header.php';
     document.addEventListener('DOMContentLoaded', () => {
         renderRiderUI();
         fetchLiveJobs(true);
+        loadRiderReviews();
+        setInterval(() => {
+            if (runnerOnDuty) {
+                fetchLiveJobs(true);
+            }
+        }, 5000);
     });
 </script>
 

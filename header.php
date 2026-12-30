@@ -1,23 +1,75 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once __DIR__ . '/auth_guard.php';
 
-if (!isset($_SESSION['user_id'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'logout') {
+    unifood_destroy_session();
     header('Location: login.php');
     exit;
 }
 
+unifood_require_login();
+
+// Sync saved custom profile & avatar from PostgreSQL user_profiles table
+try {
+    $dsnProf = sprintf('pgsql:host=%s;port=%s;dbname=%s', getenv('DB_HOST') ?: '127.0.0.1', getenv('DB_PORT') ?: '5432', getenv('DB_DATABASE') ?: 'unifood');
+    $pdoProf = new PDO($dsnProf, getenv('DB_USERNAME') ?: 'postgres', getenv('DB_PASSWORD') ?: '123', [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_TIMEOUT => 2
+    ]);
+    $rawRoleKey = strtolower(trim($_SESSION['role'] ?? 'student'));
+    if ($rawRoleKey === 'admin' || $rawRoleKey === 'superadmin') {
+        $pKey = 'admin_' . (string)($_SESSION['user_id'] ?? '1');
+    } elseif (strpos($rawRoleKey, 'seller') !== false || strpos($rawRoleKey, 'vendor') !== false) {
+        $pKey = 'seller_' . ((int)($_SESSION['seller_id'] ?? 1) ?: 1);
+    } elseif (strpos($rawRoleKey, 'rider') !== false || strpos($rawRoleKey, 'runner') !== false) {
+        $pKey = 'rider_' . ((int)($_SESSION['rider_id'] ?? 1) ?: 1);
+    } else {
+        $pKey = 'student_' . (string)($_SESSION['user_id'] ?? '1');
+    }
+    $stmtProf = $pdoProf->prepare('SELECT * FROM user_profiles WHERE profile_key = :k LIMIT 1');
+    $stmtProf->execute(['k' => $pKey]);
+    $savedProf = $stmtProf->fetch();
+    if ($savedProf) {
+        if (!empty($savedProf['full_name'])) $_SESSION['full_name'] = $savedProf['full_name'];
+        if (!empty($savedProf['phone'])) $_SESSION['phone'] = $savedProf['phone'];
+        if (!empty($savedProf['stall_name'])) $_SESSION['stall_name'] = $savedProf['stall_name'];
+        if (!empty($savedProf['campus_location'])) $_SESSION['campus_location'] = $savedProf['campus_location'];
+        if (!empty($savedProf['vehicle_info'])) $_SESSION['vehicle'] = $savedProf['vehicle_info'];
+        $_SESSION['avatar_url'] = $savedProf['avatar_url'] ?: null;
+        $_SESSION['profile_customized'] = true;
+    }
+} catch (Throwable $e) {
+    // Table may not exist on first load
+}
+
 $fullName = $_SESSION['full_name'] ?? 'Campus student';
-$role = $_SESSION['role'] ?? 'Student account · Demo';
-if (strtolower($role) === 'student' || strtolower($role) === 'pelajar') {
-    $role = 'Student account · Demo';
+$role = $_SESSION['role'] ?? 'Student';
+if (strtolower($role) === 'admin' || strtolower($role) === 'superadmin') {
+    $role = 'Administrator';
+} elseif (strtolower($role) === 'student' || strtolower($role) === 'pelajar') {
+    $role = 'Student';
 } elseif (strtolower($role) === 'guest' || strtolower($role) === 'tetamu') {
-    $role = 'Guest session · Demo';
+    $role = 'Guest';
 } elseif (strtolower($role) === 'seller' || strtolower($role) === 'vendor') {
-    $role = 'Stall Vendor · Seller';
+    $isAlBaekSession = (
+        stripos($fullName, 'al baek') !== false ||
+        stripos($fullName, 'albaek') !== false ||
+        stripos($_SESSION['username'] ?? '', 'albaek') !== false
+    );
+    if (!$isAlBaekSession && empty($_SESSION['profile_customized']) && empty($_SESSION['seller_id'])) {
+        $_SESSION['stall_name'] = 'Cafe Abang Mirul';
+        $_SESSION['seller_id'] = 1;
+        $_SESSION['campus_location'] = 'Main Campus';
+        if (stripos($fullName, 'Cafe Abang Mirul') === false) {
+            $fullName = 'Cafe Abang Mirul (Stall Owner)';
+            $_SESSION['full_name'] = $fullName;
+        }
+    }
+    $verifiedStall = $_SESSION['stall_name'] ?? 'Cafe Abang Mirul';
+    $role = 'Vendor · ' . $verifiedStall;
 } elseif (strtolower($role) === 'rider' || strtolower($role) === 'runner') {
-    $role = 'Campus Runner · Rider 🛵';
+    $role = 'Campus Runner';
 }
 
 $words = preg_split('/\s+/', trim($fullName));
@@ -29,14 +81,36 @@ if (count($words) >= 2) {
 
 $userAvatar = $_SESSION['avatar_url'] ?? null;
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'logout') {
-    session_unset();
-    session_destroy();
-    header('Location: login.php');
-    exit;
-}
-
 $activePage = $activePage ?? 'explore';
+$pageTitleEsc = htmlspecialchars($pageTitle ?? 'UniFood | Campus food, made easy', ENT_QUOTES, 'UTF-8');
+$fullNameEsc = htmlspecialchars((string)$fullName, ENT_QUOTES, 'UTF-8');
+$roleEsc = htmlspecialchars((string)$role, ENT_QUOTES, 'UTF-8');
+$initialsEsc = htmlspecialchars((string)$initials, ENT_QUOTES, 'UTF-8');
+$userAvatarEsc = $userAvatar ? htmlspecialchars((string)$userAvatar, ENT_QUOTES, 'UTF-8') : '';
+$avatarBoxStyle = $userAvatar ? 'position:relative; overflow:hidden; padding:0;' : 'position:relative;';
+$currentUserJson = json_encode([
+    'id' => (string)($_SESSION['user_id'] ?? 'guest'),
+    'username' => (string)($_SESSION['username'] ?? 'guest'),
+    'fullName' => (string)$fullName,
+    'role' => (string)($_SESSION['role'] ?? 'Student'),
+    'isAdmin' => in_array(strtolower($_SESSION['role'] ?? ''), ['admin', 'superadmin'], true),
+    'portal' => (string)$activePage,
+    'sellerId' => (int)($_SESSION['seller_id'] ?? 1),
+    'riderId' => (int)($_SESSION['rider_id'] ?? 1),
+], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+
+$sessionRoleLower = strtolower(trim($_SESSION['role'] ?? ''));
+$isSuperAdmin = in_array($sessionRoleLower, ['admin', 'superadmin'], true);
+$isVendorRole = in_array($sessionRoleLower, ['seller', 'vendor'], true);
+$isRiderRole  = in_array($sessionRoleLower, ['rider', 'runner'], true);
+$homeHref = $isSuperAdmin ? 'admin.php' : ($isVendorRole ? 'vendor.php' : ($isRiderRole ? 'rider.php' : 'index.php'));
+$navAdminClass   = $activePage === 'admin'     ? 'nav-item active' : 'nav-item';
+$navExploreClass = $activePage === 'explore'   ? 'nav-item active' : 'nav-item';
+$navOrdersClass  = $activePage === 'orders'    ? 'nav-item active' : 'nav-item';
+$navFavClass     = $activePage === 'favorites' ? 'nav-item active' : 'nav-item';
+$navVendorClass    = $activePage === 'vendor'           ? 'nav-item active' : 'nav-item';
+$navAnalyticsClass = $activePage === 'vendor_analytics' ? 'nav-item active' : 'nav-item';
+$navRiderClass     = $activePage === 'rider'            ? 'nav-item active' : 'nav-item';
 ?>
 <!doctype html>
 <html lang="en">
@@ -44,39 +118,38 @@ $activePage = $activePage ?? 'explore';
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= htmlspecialchars($pageTitle ?? 'UniFood | Campus food, made easy') ?></title>
+    <title><?= $pageTitleEsc ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap"
         rel="stylesheet">
+    <script id="current-user-boot" type="application/json"><?= $currentUserJson ?></script>
     <script>
-        window.CURRENT_USER = {
-            id: <?= json_encode((string)($_SESSION['user_id'] ?? 'guest')) ?>,
-            username: <?= json_encode((string)($_SESSION['username'] ?? 'guest')) ?>,
-            fullName: <?= json_encode((string)$fullName) ?>,
-            role: <?= json_encode((string)($_SESSION['role'] ?? 'Student')) ?>
-        };
+        window.CURRENT_USER = JSON.parse(document.getElementById('current-user-boot').textContent || '{}');
     </script>
     <style>
         :root {
-            --forest: #1e3d29;
-            --forest-hover: #152d1e;
-            --accent-green: #3b6b47;
-            --lime: #cbe896;
-            --bg-page: #fbfbf8;
-            --bg-sidebar: #fbfbf8;
-            --card-light-green: #e9f0df;
-            --text-dark: #1b261e;
-            --text-muted: #6b776d;
-            --border-color: #e5e9e2;
-            --pill-active-bg: #1e3d29;
-            --pill-inactive-bg: #ffffff;
-            --pill-inactive-border: #e3e8e0;
-            --sunshine: #f9d71c;
-            --coral: #ff6f61;
-            --sky-blue: #61a0f0;
-            --lavender: #c79fe8;
-            --cream: #fff9e6;
+            --forest: #1e462c;
+            --forest-deep: #183a24;
+            --forest-hover: #112a1a;
+            --accent-green: #2d6641;
+            --accent-warm: #b89146;
+            --gold: #c6a052;
+            --gold-soft: #f5eedc;
+            --gold-text: #8c6a27;
+            --lime: #e8d9b5;
+            --bg-page: #f5f1e8;
+            --bg-sidebar: #183a24;
+            --surface: #fffdf9;
+            --card-light-green: #f2ece0;
+            --text-dark: #181b18;
+            --text-muted: #686256;
+            --border-color: #e4dccb;
+            --pill-active-bg: #1e462c;
+            --pill-inactive-bg: #fffdf9;
+            --pill-inactive-border: #dfd6c3;
+            --font-sans: "DM Sans", "Noto Sans Tamil", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            --font-serif: "DM Sans", "Noto Sans Tamil", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
 
         * {
@@ -90,25 +163,15 @@ $activePage = $activePage ?? 'explore';
         }
 
         body {
-            font-family: "Plus Jakarta Sans", Inter, -apple-system, sans-serif;
+            font-family: var(--font-sans);
             background-color: var(--bg-page);
+            background-image: radial-gradient(rgba(184, 145, 70, 0.06) 1px, transparent 0);
+            background-size: 28px 28px;
             color: var(--text-dark);
             min-height: 100vh;
             display: flex;
             -webkit-font-smoothing: antialiased;
-            animation: pageFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-
-        @keyframes pageFadeIn {
-            0% {
-                opacity: 0;
-                transform: scale(0.99);
-            }
-
-            100% {
-                opacity: 1;
-                transform: scale(1);
-            }
+            font-feature-settings: "cv02", "cv03", "cv04", "cv11";
         }
 
         button,
@@ -118,78 +181,55 @@ $activePage = $activePage ?? 'explore';
             font: inherit;
         }
 
-        /* Colourful accents */
-        .drawer-mode-tab:hover {
-            background-color: var(--sunshine);
-            color: var(--forest);
+        .product-price,
+        .stat-value,
+        .stat-val,
+        .kpi-val,
+        #top-wallet-balance,
+        #sidebar-wallet-badge,
+        #ewallet-modal-balance {
+            font-variant-numeric: tabular-nums;
         }
 
-        .drawer-mode-tab.active {
-            background-color: var(--coral);
-            color: #fff;
-        }
-
-        .cat-pill:hover,
-        .banner-cta:hover,
-        .header-tag:hover,
-        .fresh-picks:hover {
-            background-color: var(--sky-blue);
-            color: var(--forest);
-        }
-
-        .banner-dot.active {
-            background-color: var(--coral);
-        }
-
-        .bag-drawer {
-            background: linear-gradient(135deg, var(--cream) 0%, var(--card-light-green) 100%);
-            border-left: 4px solid var(--sky-blue);
-        }
-
-        #summary-fee-value {
-            color: var(--lavender);
-            font-weight: 700;
-        }
-
-        /* SIDEBAR */
+        /* LUXURY FOREST SIDEBAR (matches welcome.php green) */
         aside.sidebar {
-            width: 250px;
-            background-color: var(--bg-sidebar);
-            border-right: 1px solid var(--border-color);
+            width: 260px;
+            background: linear-gradient(180deg, #2d6641 0%, #1e462c 48%, #112a1a 100%);
+            border-right: 1px solid rgba(198, 160, 82, 0.22);
             display: flex;
             flex-direction: column;
-            padding: 24px 18px 20px 20px;
+            padding: 24px 18px 20px;
             flex-shrink: 0;
             height: 100vh;
             position: sticky;
             top: 0;
             overflow-y: auto;
             z-index: 20;
+            color: #f3ede0;
         }
 
         .logo-area {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 11px;
             text-decoration: none;
-            color: inherit;
+            color: #f8f4ea;
             cursor: pointer;
+            padding: 2px 4px 18px;
+            border-bottom: 1px solid rgba(198, 160, 82, 0.18);
         }
 
         .logo-badge {
-            width: 36px;
-            height: 36px;
-            background-color: var(--forest);
-            border-radius: 9px;
+            width: 38px;
+            height: 38px;
+            background: rgba(198, 160, 82, 0.14);
+            border: 1px solid rgba(198, 160, 82, 0.42);
+            border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
-            color: var(--lime);
-            transition: transform 0.2s;
-        }
-
-        .logo-area:hover .logo-badge {
-            transform: rotate(-8deg) scale(1.04);
+            color: #dfc07a;
+            flex-shrink: 0;
         }
 
         .logo-text {
@@ -198,82 +238,96 @@ $activePage = $activePage ?? 'explore';
         }
 
         .logo-title {
+            font-family: var(--font-sans);
             font-size: 21px;
-            font-weight: 800;
-            letter-spacing: -0.6px;
-            color: var(--forest);
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            color: #fbf8f0;
+            line-height: 1.05;
             display: flex;
-            align-items: center;
-            gap: 2px;
+            align-items: baseline;
         }
 
         .logo-title span.dot {
-            color: #9dc259;
-            font-size: 13px;
+            color: var(--gold);
+            font-size: 26px;
+            line-height: 1;
         }
 
         .logo-tagline {
-            font-size: 8.5px;
-            letter-spacing: 1.4px;
-            font-weight: 800;
-            color: #a4b0a2;
+            font-size: 9.5px;
+            font-weight: 600;
+            letter-spacing: 0.16em;
             text-transform: uppercase;
-            margin-top: 2px;
+            color: rgba(223, 192, 122, 0.78);
+            margin-top: 3px;
         }
 
         .nav-links {
-            margin-top: 32px;
+            margin-top: 20px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 4px;
         }
 
         .nav-item {
             width: 100%;
-            border: none;
+            border: 1px solid transparent;
             background: transparent;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 12px 14px;
-            border-radius: 12px;
+            padding: 10px 12px;
+            border-radius: 9px;
             text-decoration: none;
             font-size: 13.5px;
-            font-weight: 600;
-            color: var(--text-muted);
+            font-weight: 500;
+            color: rgba(243, 237, 224, 0.72);
             cursor: pointer;
-            transition: all 0.15s ease;
+            transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
             text-align: left;
+            position: relative;
         }
 
         .nav-item-left {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 11px;
+        }
+
+        .nav-item svg {
+            color: rgba(223, 192, 122, 0.65);
+            flex-shrink: 0;
+            transition: color 0.16s ease;
         }
 
         .nav-item:hover {
-            color: var(--text-dark);
-            background-color: #f1f4ed;
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.05);
+        }
+
+        .nav-item:hover svg {
+            color: #e6c882;
         }
 
         .nav-item.active {
-            background-color: #eaf1e3;
-            color: var(--forest);
-            font-weight: 700;
+            background: rgba(198, 160, 82, 0.13);
+            border-color: rgba(198, 160, 82, 0.32);
+            color: #f4dfab;
+            font-weight: 600;
         }
 
         .nav-item.active svg {
-            color: var(--forest);
+            color: #e6c882;
         }
 
         .nav-badge {
             font-size: 11px;
-            font-weight: 800;
-            padding: 2px 8px;
-            border-radius: 999px;
-            background: #e1ead8;
-            color: var(--forest);
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(198, 160, 82, 0.16);
+            color: #ead196;
             display: none;
         }
 
@@ -281,79 +335,81 @@ $activePage = $activePage ?? 'explore';
             display: inline-block;
         }
 
-        /* Sidebar Eco Banner */
+        /* Sidebar Eco Privilege Card */
         .sidebar-eco {
             margin-top: auto;
-            background: #eef2e7;
-            border: 1.5px solid transparent;
-            border-radius: 16px;
-            padding: 16px;
-            margin-bottom: 16px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(198, 160, 82, 0.24);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 14px;
             cursor: pointer;
-            transition: all 0.2s ease;
+            transition: border-color 0.16s ease, background-color 0.16s ease;
             position: relative;
         }
 
         .sidebar-eco:hover {
-            background: #e6ede0;
-            transform: translateY(-1px);
+            background: rgba(255, 255, 255, 0.07);
+            border-color: rgba(198, 160, 82, 0.45);
         }
 
         .sidebar-eco.active {
-            border-color: var(--forest);
-            background: #e3eed8;
+            border-color: var(--gold);
+            background: rgba(198, 160, 82, 0.14);
         }
 
         .eco-top {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 8px;
+            margin-bottom: 7px;
         }
 
         .sidebar-eco .eco-icon {
-            font-size: 17px;
-            display: inline-block;
+            color: #dfc07a;
+            display: inline-flex;
+            align-items: center;
         }
 
         .eco-status-pill {
-            font-size: 9.5px;
-            font-weight: 800;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
             text-transform: uppercase;
-            letter-spacing: 0.6px;
-            padding: 3px 7px;
-            border-radius: 999px;
-            background: rgba(30, 61, 41, 0.1);
-            color: var(--forest);
+            padding: 2px 7px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.09);
+            color: rgba(243, 237, 224, 0.8);
         }
 
         .sidebar-eco.active .eco-status-pill {
-            background: var(--forest);
-            color: #ffffff;
+            background: var(--gold);
+            color: #112a1a;
         }
 
         .sidebar-eco h4 {
-            font-size: 13px;
-            font-weight: 800;
-            color: #172b1d;
-            line-height: 1.35;
-            margin-bottom: 6px;
-            letter-spacing: -0.2px;
+            font-family: var(--font-sans);
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #fbf8f0;
+            line-height: 1.3;
+            margin-bottom: 4px;
         }
 
         .sidebar-eco p {
             font-size: 11.5px;
-            color: #5d6e60;
-            line-height: 1.48;
+            color: rgba(243, 237, 224, 0.65);
+            line-height: 1.45;
         }
 
         .sidebar-eco .eco-highlight {
-            font-size: 13px;
-            font-weight: 800;
-            color: #162419;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #e6c882;
             margin-top: 8px;
             display: block;
-            letter-spacing: -0.3px;
         }
 
         /* Sidebar User Profile */
@@ -362,7 +418,7 @@ $activePage = $activePage ?? 'explore';
             align-items: center;
             justify-content: space-between;
             padding-top: 14px;
-            border-top: 1px solid var(--border-color);
+            border-top: 1px solid rgba(198, 160, 82, 0.18);
             flex-shrink: 0;
         }
 
@@ -375,22 +431,23 @@ $activePage = $activePage ?? 'explore';
             cursor: pointer;
             padding: 4px;
             margin: -4px;
-            border-radius: 10px;
+            border-radius: 9px;
             transition: background 0.15s;
         }
 
         .user-left:hover {
-            background: #f1f4ed;
+            background: rgba(255, 255, 255, 0.06);
         }
 
         .user-avatar {
             width: 34px;
             height: 34px;
             border-radius: 50%;
-            background-color: #e5ece0;
-            color: #3b503e;
+            background-color: rgba(198, 160, 82, 0.2);
+            border: 1px solid rgba(198, 160, 82, 0.45);
+            color: #f3dfb0;
             font-size: 11.5px;
-            font-weight: 800;
+            font-weight: 700;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -398,19 +455,19 @@ $activePage = $activePage ?? 'explore';
 
         .user-info h5 {
             font-size: 12.5px;
-            font-weight: 700;
-            color: var(--text-dark);
+            font-weight: 600;
+            color: #fbf8f0;
         }
 
         .user-info p {
             font-size: 10.5px;
-            color: #929d93;
+            color: rgba(243, 237, 224, 0.6);
         }
 
         .logout-btn {
             background: none;
             border: none;
-            color: #9aa59b;
+            color: rgba(243, 237, 224, 0.6);
             cursor: pointer;
             padding: 6px;
             display: flex;
@@ -420,8 +477,8 @@ $activePage = $activePage ?? 'explore';
         }
 
         .logout-btn:hover {
-            color: #b93829;
-            background: #faeaea;
+            color: #f7b0a8;
+            background: rgba(201, 59, 43, 0.16);
         }
 
         /* MAIN CONTENT */
@@ -550,9 +607,9 @@ $activePage = $activePage ?? 'explore';
         .mode-switch {
             display: inline-flex;
             align-items: center;
-            background: #eef2ea;
+            background: #ede7da;
             border: 1px solid var(--border-color);
-            border-radius: 11px;
+            border-radius: 9px;
             padding: 3px;
             gap: 2px;
         }
@@ -562,9 +619,9 @@ $activePage = $activePage ?? 'explore';
             background: transparent;
             color: var(--text-muted);
             font-size: 12px;
-            font-weight: 700;
+            font-weight: 600;
             padding: 6px 12px;
-            border-radius: 8px;
+            border-radius: 7px;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
@@ -577,17 +634,17 @@ $activePage = $activePage ?? 'explore';
         }
 
         .mode-btn.active {
-            background: #ffffff;
+            background: #fffdf9;
             color: var(--forest);
-            box-shadow: 0 2px 6px rgba(24, 39, 28, 0.08);
+            box-shadow: 0 2px 8px rgba(18, 43, 32, 0.08);
         }
 
         .drawer-mode-tabs {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            background: #eef2ea;
-            border: 1px solid #dfe6da;
-            border-radius: 12px;
+            background: #ede7da;
+            border: 1px solid #dfd6c3;
+            border-radius: 10px;
             padding: 4px;
             gap: 4px;
         }
@@ -596,9 +653,9 @@ $activePage = $activePage ?? 'explore';
             border: none;
             background: transparent;
             padding: 9px 10px;
-            border-radius: 9px;
+            border-radius: 7px;
             font-size: 12px;
-            font-weight: 800;
+            font-weight: 600;
             color: var(--text-muted);
             cursor: pointer;
             transition: all 0.16s ease;
@@ -607,8 +664,8 @@ $activePage = $activePage ?? 'explore';
 
         .drawer-mode-tab.active {
             background: var(--forest);
-            color: #ffffff;
-            box-shadow: 0 3px 10px rgba(30, 61, 41, 0.18);
+            color: #f5e5bd;
+            box-shadow: 0 3px 10px rgba(18, 43, 32, 0.18);
         }
 
         .delivery-input {
@@ -616,25 +673,25 @@ $activePage = $activePage ?? 'explore';
             margin-top: 8px;
             padding: 8px 11px;
             border-radius: 8px;
-            border: 1px solid #d5dfd0;
-            background: #ffffff;
+            border: 1px solid #dbd2bf;
+            background: #fffdf9;
             font-size: 12.5px;
             color: var(--text-dark);
             outline: none;
         }
 
         .delivery-input:focus {
-            border-color: var(--forest);
+            border-color: var(--gold);
         }
 
         .help-btn {
             width: 38px;
             height: 38px;
-            border-radius: 10px;
+            border-radius: 9px;
             border: 1px solid var(--border-color);
-            background: #ffffff;
-            color: #556257;
-            font-weight: 700;
+            background: var(--surface);
+            color: var(--text-muted);
+            font-weight: 600;
             font-size: 14px;
             display: flex;
             align-items: center;
@@ -644,32 +701,35 @@ $activePage = $activePage ?? 'explore';
         }
 
         .help-btn:hover {
-            background: #f2f5ee;
-            border-color: #d0d7cd;
+            background: #f2ece0;
+            border-color: #cfc4ad;
+            color: var(--text-dark);
         }
 
         .bag-btn {
             height: 38px;
             padding: 0 16px;
-            border-radius: 10px;
-            background-color: var(--forest);
-            color: #ffffff;
-            border: none;
-            font-weight: 700;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #2d6641 0%, #1e462c 60%, #183a24 100%);
+            color: #f6e7c1;
+            border: 1px solid rgba(198, 160, 82, 0.35);
+            font-weight: 600;
             font-size: 13px;
             display: flex;
             align-items: center;
             gap: 8px;
             cursor: pointer;
-            transition: transform 0.15s, background 0.15s;
+            transition: transform 0.15s, background 0.15s, box-shadow 0.15s;
+            box-shadow: 0 4px 14px rgba(17, 42, 26, 0.22);
         }
 
         .bag-btn:hover {
-            background-color: var(--forest-hover);
+            background: #0a1912;
+            box-shadow: 0 6px 18px rgba(18, 43, 32, 0.22);
         }
 
         .bag-btn.bump {
-            transform: scale(1.08);
+            transform: scale(1.06);
         }
 
         /* Page Headers */
@@ -678,13 +738,17 @@ $activePage = $activePage ?? 'explore';
             justify-content: space-between;
             align-items: flex-end;
             margin-bottom: 22px;
+            gap: 16px;
+            flex-wrap: wrap;
         }
 
         .header-title h1 {
+            font-family: var(--font-sans);
             font-size: 28px;
-            font-weight: 800;
-            letter-spacing: -0.8px;
-            color: var(--text-dark);
+            font-weight: 700;
+            letter-spacing: -0.6px;
+            line-height: 1.15;
+            color: var(--forest);
             margin-bottom: 4px;
         }
 
@@ -694,127 +758,118 @@ $activePage = $activePage ?? 'explore';
         }
 
         .header-tag {
-            font-size: 11.5px;
-            color: #7c897e;
+            font-size: 12.5px;
+            color: var(--forest);
             font-weight: 600;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 4px;
-            background: none;
-            border: none;
+            gap: 6px;
+            background: var(--surface);
+            border: 1px solid var(--border-color);
             cursor: pointer;
-            padding: 6px 10px;
-            border-radius: 999px;
-            transition: background 0.15s;
+            padding: 8px 14px;
+            border-radius: 8px;
+            transition: background 0.14s, border-color 0.14s, color 0.14s;
             text-decoration: none;
         }
 
         .header-tag:hover {
-            background: #eff3eb;
+            background: var(--gold-soft);
+            border-color: #d6bf8d;
             color: var(--forest);
         }
 
-        /* Hero Banner */
+        /* Editorial Luxury Hero Banner (exact welcome.php forest green background) */
         .hero-banner {
-            background: linear-gradient(135deg, #e7efdd 0%, #edf4e5 100%);
-            border-radius: 24px;
-            padding: 36px 44px;
+            background: radial-gradient(circle at 50% 42%, #2d6641 0%, #1e462c 52%, #112a1a 100%);
+            border-radius: 18px;
+            padding: 36px 42px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             position: relative;
             overflow: hidden;
-            margin-bottom: 28px;
-            border: 1px solid #dfe7d6;
-            transition: background 0.35s ease;
+            margin-bottom: 26px;
+            border: 1px solid rgba(198, 160, 82, 0.34);
+            box-shadow: 0 18px 42px rgba(17, 42, 26, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+            color: #fbf8f0;
+        }
+
+        .hero-banner::before {
+            content: "";
+            position: absolute;
+            inset: 10px;
+            border: 1px solid rgba(198, 160, 82, 0.15);
+            border-radius: 12px;
+            pointer-events: none;
         }
 
         .banner-content {
-            max-width: 500px;
+            max-width: 530px;
             z-index: 2;
         }
 
         .banner-eyebrow {
             font-size: 10.5px;
-            font-weight: 800;
-            letter-spacing: 1.8px;
+            font-weight: 600;
+            letter-spacing: 0.18em;
             text-transform: uppercase;
-            color: #5d6f5f;
-            margin-bottom: 12px;
+            color: #dfc07a;
+            margin-bottom: 10px;
         }
 
         .banner-content h2 {
-            font-size: 35px;
-            font-weight: 800;
-            line-height: 1.12;
-            letter-spacing: -1.2px;
-            color: var(--text-dark);
+            font-family: var(--font-sans);
+            font-size: 31px;
+            font-weight: 700;
+            line-height: 1.16;
+            letter-spacing: -0.7px;
+            color: #fbf8f0;
             margin-bottom: 12px;
         }
 
+        .banner-content h2 em {
+            font-style: normal;
+            color: #e7cb88;
+        }
+
         .banner-content p {
-            font-size: 13px;
-            color: #556357;
+            font-size: 13.5px;
+            color: rgba(246, 241, 230, 0.78);
             margin-bottom: 22px;
-            line-height: 1.5;
+            line-height: 1.6;
         }
 
         .banner-cta {
-            background-color: var(--forest);
-            color: #ffffff;
+            background: linear-gradient(135deg, #c9a456 0%, #b58d3d 100%);
+            color: #112a1a;
             border: none;
-            padding: 11px 20px;
-            border-radius: 10px;
+            padding: 11px 22px;
+            border-radius: 8px;
             font-size: 13px;
             font-weight: 700;
+            letter-spacing: 0.01em;
             display: inline-flex;
             align-items: center;
             gap: 8px;
             cursor: pointer;
-            transition: all 0.15s;
+            transition: filter 0.15s, transform 0.15s;
             text-decoration: none;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
         }
 
         .banner-cta:hover {
-            background-color: var(--forest-hover);
+            filter: brightness(1.06);
             transform: translateY(-1px);
         }
 
         .banner-visual {
             position: relative;
-            width: 240px;
-            height: 195px;
             display: flex;
             align-items: center;
             justify-content: center;
-            z-index: 1;
+            z-index: 2;
             cursor: pointer;
-        }
-
-        .glow-circle {
-            position: absolute;
-            width: 215px;
-            height: 215px;
-            background-color: #d6e5c5;
-            border-radius: 50%;
-            z-index: 0;
-            opacity: 0.85;
-            transition: transform 0.3s ease;
-        }
-
-        .banner-visual:hover .glow-circle {
-            transform: scale(1.05);
-        }
-
-        .bowl-svg {
-            position: relative;
-            z-index: 1;
-            filter: drop-shadow(0 16px 22px rgba(45, 65, 45, 0.14));
-            transition: transform 0.3s ease;
-        }
-
-        .banner-visual:hover .bowl-svg {
-            transform: translateY(-4px) rotate(-3deg);
         }
 
         .banner-arrow {
@@ -823,7 +878,7 @@ $activePage = $activePage ?? 'explore';
             transform: translateY(-50%);
             background: none;
             border: none;
-            color: rgba(30, 61, 41, 0.55);
+            color: rgba(231, 203, 136, 0.55);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -831,23 +886,20 @@ $activePage = $activePage ?? 'explore';
             z-index: 4;
             padding: 6px;
             border-radius: 6px;
-            box-shadow: none;
-            transition: all 0.2s ease;
+            transition: color 0.18s ease, transform 0.18s ease;
         }
 
         .banner-arrow:hover {
-            background: none;
-            color: var(--forest);
-            transform: translateY(-50%) scale(1.2);
-            box-shadow: none;
+            color: #f3dfb0;
+            transform: translateY(-50%) scale(1.15);
         }
 
         .banner-arrow.prev {
-            left: 10px;
+            left: 12px;
         }
 
         .banner-arrow.next {
-            right: 10px;
+            right: 12px;
         }
 
         .banner-dots {
@@ -862,9 +914,9 @@ $activePage = $activePage ?? 'explore';
 
         .banner-dot {
             width: 8px;
-            height: 4px;
+            height: 3px;
             border-radius: 2px;
-            background: #b5c7aa;
+            background: rgba(231, 203, 136, 0.3);
             border: none;
             cursor: pointer;
             padding: 0;
@@ -872,61 +924,155 @@ $activePage = $activePage ?? 'explore';
         }
 
         .banner-dot.active {
-            width: 22px;
-            background: var(--forest);
+            width: 24px;
+            background: #dfc07a;
         }
 
-        /* Controls */
+        /* Spotlight Search & Sort Card */
+        .search-spotlight-card {
+            background: #fffdf9;
+            border: 1px solid #e4dccb;
+            border-top: 2.5px solid #c6a052;
+            border-radius: 16px;
+            padding: 16px 20px 15px;
+            margin-bottom: 18px;
+            box-shadow: 0 12px 30px rgba(30, 70, 44, 0.075);
+        }
+
+        .search-spotlight-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 11px;
+            flex-wrap: wrap;
+        }
+
+        .search-spotlight-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--forest);
+            letter-spacing: -0.1px;
+        }
+
+        .search-spotlight-label .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #c6a052;
+            display: inline-block;
+        }
+
+        .search-kbd-hint {
+            font-size: 11.5px;
+            color: #7a7365;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .search-kbd-hint kbd {
+            background: #f5eedc;
+            border: 1px solid #dfd3b8;
+            color: #1e462c;
+            font-family: inherit;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 5px;
+        }
+
         .controls-row {
             display: flex;
             align-items: center;
-            gap: 14px;
-            margin-bottom: 16px;
+            gap: 12px;
+            flex-wrap: wrap;
         }
 
         .search-container {
             flex: 1;
+            min-width: 240px;
             position: relative;
+        }
+
+        .search-icon-badge {
+            position: absolute;
+            left: 9px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: var(--forest);
+            color: #f4dfab;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            box-shadow: 0 3px 10px rgba(30, 70, 44, 0.22);
+            transition: transform 0.18s ease, background 0.18s ease;
+        }
+
+        .search-container:focus-within .search-icon-badge {
+            background: #2d6641;
+            transform: translateY(-50%) scale(1.05);
         }
 
         .search-input {
             width: 100%;
-            height: 44px;
+            height: 54px;
             background: #ffffff;
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 0 38px 0 16px;
-            font-size: 13.5px;
+            border: 1.5px solid #d5cab5;
+            border-radius: 13px;
+            padding: 0 46px 0 56px;
+            font-size: 15px;
+            font-weight: 500;
             color: var(--text-dark);
             outline: none;
-            transition: border-color 0.15s, box-shadow 0.15s;
+            box-shadow: inset 0 1px 2px rgba(17, 42, 26, 0.03);
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
         }
 
         .search-input::placeholder {
-            color: #9da89f;
+            color: #847c6e;
+            font-weight: 400;
+        }
+
+        .search-input:hover {
+            border-color: #b8a98a;
         }
 
         .search-input:focus {
             border-color: var(--forest);
-            box-shadow: 0 0 0 3px rgba(30, 61, 41, 0.08);
+            background: #fffefb;
+            box-shadow: 0 0 0 4px rgba(198, 160, 82, 0.24), 0 6px 18px rgba(30, 70, 44, 0.08);
         }
 
         .clear-search {
             position: absolute;
-            right: 10px;
+            right: 12px;
             top: 50%;
             transform: translateY(-50%);
             border: none;
-            background: #eef2ea;
-            color: #5b685d;
-            width: 22px;
-            height: 22px;
+            background: #f2ece0;
+            color: #1e462c;
+            width: 28px;
+            height: 28px;
             border-radius: 50%;
-            font-size: 12px;
+            font-size: 13px;
+            font-weight: 700;
             cursor: pointer;
             display: none;
             align-items: center;
             justify-content: center;
+            transition: background 0.15s ease;
+        }
+
+        .clear-search:hover {
+            background: #e5dac5;
         }
 
         .clear-search.visible {
@@ -934,21 +1080,60 @@ $activePage = $activePage ?? 'explore';
         }
 
         .sort-select {
-            height: 44px;
-            min-width: 165px;
+            height: 54px;
+            min-width: 185px;
             background: #ffffff;
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            padding: 0 14px;
-            font-size: 13px;
+            border: 1.5px solid #d5cab5;
+            border-radius: 13px;
+            padding: 0 16px;
+            font-size: 13.5px;
             font-weight: 600;
-            color: var(--text-dark);
+            color: var(--forest);
             cursor: pointer;
             outline: none;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+
+        .sort-select:hover {
+            border-color: #b8a98a;
         }
 
         .sort-select:focus {
             border-color: var(--forest);
+            box-shadow: 0 0 0 4px rgba(198, 160, 82, 0.2);
+        }
+
+        .quick-search-row {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin-top: 11px;
+            flex-wrap: wrap;
+        }
+
+        .quick-search-title {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #7a7365;
+            margin-right: 2px;
+        }
+
+        .quick-search-chip {
+            background: #f7f3ea;
+            border: 1px solid #e4dccb;
+            color: #2f3b33;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 11px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .quick-search-chip:hover {
+            background: var(--forest);
+            border-color: var(--forest);
+            color: #f4dfab;
         }
 
         /* Category Filter Pills */
@@ -964,29 +1149,31 @@ $activePage = $activePage ?? 'explore';
         .cat-pill {
             display: inline-flex;
             align-items: center;
-            gap: 7px;
-            height: 38px;
-            padding: 0 16px;
-            border-radius: 999px;
-            font-size: 12.5px;
-            font-weight: 700;
+            gap: 6px;
+            height: 36px;
+            padding: 0 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 500;
             border: 1px solid var(--pill-inactive-border);
             background: var(--pill-inactive-bg);
-            color: #4a574d;
+            color: #464e47;
             cursor: pointer;
-            transition: all 0.15s;
+            transition: background-color 0.14s, border-color 0.14s, color 0.14s;
             white-space: nowrap;
         }
 
         .cat-pill:hover {
-            border-color: #cbd4c7;
-            background: #f5f8f3;
+            border-color: #c9c7be;
+            background: #f3f2ed;
+            color: var(--text-dark);
         }
 
         .cat-pill.active {
             background-color: var(--pill-active-bg);
             color: #ffffff;
             border-color: var(--pill-active-bg);
+            font-weight: 600;
         }
 
         /* Products Grid */
@@ -998,31 +1185,34 @@ $activePage = $activePage ?? 'explore';
         }
 
         .section-header h3 {
-            font-size: 19px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
-            color: var(--text-dark);
+            font-family: var(--font-sans);
+            font-size: 21px;
+            font-weight: 700;
+            letter-spacing: -0.4px;
+            color: var(--forest);
         }
 
         .section-header p {
-            font-size: 12px;
+            font-size: 13px;
             color: var(--text-muted);
-            margin-top: 3px;
+            margin-top: 2px;
         }
 
         .fresh-picks {
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1.4px;
-            color: #7c8b7e;
-            text-transform: uppercase;
-            background: none;
-            border: none;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--forest);
+            background: var(--surface);
+            border: 1px solid var(--border-color);
+            padding: 7px 13px;
+            border-radius: 8px;
             cursor: pointer;
+            transition: background-color 0.14s, border-color 0.14s;
         }
 
         .fresh-picks:hover {
-            color: var(--forest);
+            background: var(--gold-soft);
+            border-color: #d6bf8d;
         }
 
         .products-grid {
@@ -1032,19 +1222,21 @@ $activePage = $activePage ?? 'explore';
         }
 
         .product-card {
-            background: #ffffff;
+            background: var(--surface);
             border: 1px solid var(--border-color);
-            border-radius: 18px;
+            border-radius: 14px;
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            transition: transform 0.18s, box-shadow 0.18s;
+            transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
             cursor: pointer;
+            box-shadow: 0 4px 16px rgba(18, 43, 32, 0.035);
         }
 
         .product-card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 12px 26px rgba(26, 43, 30, 0.06);
+            border-color: #cbb075;
+            box-shadow: 0 14px 32px rgba(18, 43, 32, 0.08);
+            transform: translateY(-2px);
         }
 
         .product-thumb {
@@ -1054,6 +1246,316 @@ $activePage = $activePage ?? 'explore';
             align-items: center;
             justify-content: center;
             overflow: hidden;
+        }
+
+        .product-thumb img {
+            transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .product-card:hover .product-thumb img {
+            transform: scale(1.07);
+        }
+
+        .card-live-chip {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            z-index: 3;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(17, 42, 26, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: #f4dfab;
+            border: 1px solid rgba(198, 160, 82, 0.45);
+            border-radius: 999px;
+            padding: 3px 8px;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            pointer-events: none;
+            opacity: 0.92;
+            transition: transform 0.2s ease, background 0.2s ease;
+        }
+
+        .product-card:hover .card-live-chip {
+            background: rgba(30, 70, 44, 0.92);
+            transform: scale(1.04);
+        }
+
+        /* LIVE PHOTO DISH STAGE (Apple Live Photo-inspired cinema view) */
+        .live-photo-stage {
+            position: relative;
+            height: 250px;
+            border-radius: 14px;
+            overflow: hidden;
+            margin-bottom: 16px;
+            background: #111813;
+            border: 1px solid #dfd6c3;
+            cursor: pointer;
+            user-select: none;
+            perspective: 900px;
+            box-shadow: 0 12px 28px rgba(17, 42, 26, 0.14);
+        }
+
+        .live-photo-stage.expanded {
+            position: fixed;
+            inset: 24px;
+            height: auto;
+            z-index: 12000;
+            border-radius: 18px;
+            margin: 0;
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+            border: 1px solid rgba(198, 160, 82, 0.45);
+        }
+
+        .live-photo-tilt {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+
+        .live-photo-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transform: scale(1.02);
+            filter: saturate(1.04) contrast(1.02);
+            transition: filter 0.35s ease;
+            will-change: transform, filter;
+        }
+
+        .live-photo-stage.playing .live-photo-img {
+            animation: livePhotoMotion 3.2s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+        }
+
+        .live-photo-stage.looping.playing .live-photo-img {
+            animation: livePhotoLoop 5.6s ease-in-out infinite alternate;
+        }
+
+        @keyframes livePhotoMotion {
+            0%   { transform: scale(1.01) translate3d(0%, 0%, 0); filter: saturate(1.02) brightness(0.99); }
+            22%  { transform: scale(1.09) translate3d(-1.8%, -1.4%, 0) rotate(-0.45deg); filter: saturate(1.13) brightness(1.04) contrast(1.04); }
+            58%  { transform: scale(1.14) translate3d(1.6%, -0.8%, 0) rotate(0.4deg); filter: saturate(1.16) brightness(1.06) contrast(1.05); }
+            82%  { transform: scale(1.07) translate3d(-0.7%, 0.9%, 0) rotate(-0.2deg); filter: saturate(1.09) brightness(1.02); }
+            100% { transform: scale(1.02) translate3d(0%, 0%, 0); filter: saturate(1.04) brightness(1); }
+        }
+
+        @keyframes livePhotoLoop {
+            0%   { transform: scale(1.02) translate3d(-1.4%, 0.6%, 0) rotate(-0.35deg); filter: saturate(1.06) brightness(1.01); }
+            50%  { transform: scale(1.13) translate3d(1.2%, -1.2%, 0) rotate(0.4deg); filter: saturate(1.15) brightness(1.05) contrast(1.04); }
+            100% { transform: scale(1.08) translate3d(-0.9%, -0.6%, 0) rotate(-0.2deg); filter: saturate(1.10) brightness(1.03); }
+        }
+
+        /* Specular studio light sweep & cursor sheen */
+        .live-photo-sheen {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255, 248, 226, 0.22) 0%, transparent 52%);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            z-index: 2;
+        }
+
+        .live-photo-stage:hover .live-photo-sheen,
+        .live-photo-stage.playing .live-photo-sheen {
+            opacity: 1;
+        }
+
+        .live-photo-sweep {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(115deg, transparent 28%, rgba(255, 248, 224, 0.24) 48%, transparent 66%);
+            transform: translateX(-115%);
+            z-index: 2;
+        }
+
+        .live-photo-stage.playing .live-photo-sweep {
+            animation: liveLightSweep 2.4s ease-in-out forwards;
+        }
+
+        .live-photo-stage.looping.playing .live-photo-sweep {
+            animation: liveLightSweep 4.2s ease-in-out infinite;
+        }
+
+        @keyframes liveLightSweep {
+            0%   { transform: translateX(-115%); opacity: 0; }
+            25%  { opacity: 1; }
+            80%  { opacity: 0.7; }
+            100% { transform: translateX(125%); opacity: 0; }
+        }
+
+        /* Category ambient life effects (steam for hot food, sparkles for cold drinks & treats) */
+        .live-fx-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 3;
+            opacity: 0;
+            transition: opacity 0.45s ease;
+        }
+
+        .live-photo-stage.playing .live-fx-layer {
+            opacity: 1;
+        }
+
+        .steam-wisp {
+            position: absolute;
+            bottom: 18%;
+            width: 68px;
+            height: 120px;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.08) 55%, transparent 75%);
+            filter: blur(12px);
+            animation: riseSteam 2.6s ease-out infinite;
+        }
+
+        .steam-wisp.s1 { left: 26%; animation-delay: 0s; }
+        .steam-wisp.s2 { left: 46%; width: 82px; animation-delay: 0.65s; }
+        .steam-wisp.s3 { left: 64%; animation-delay: 1.25s; }
+
+        @keyframes riseSteam {
+            0%   { transform: translateY(28px) scale(0.75) translateX(0); opacity: 0; }
+            25%  { opacity: 0.62; }
+            70%  { opacity: 0.3; }
+            100% { transform: translateY(-95px) scale(1.45) translateX(14px); opacity: 0; }
+        }
+
+        .sparkle-dot {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #ffffff 0%, rgba(244, 223, 171, 0.8) 45%, transparent 75%);
+            box-shadow: 0 0 12px rgba(255, 245, 210, 0.9);
+            animation: liveSparkle 2.1s ease-in-out infinite;
+        }
+
+        .sparkle-dot.k1 { top: 26%; left: 30%; animation-delay: 0.1s; }
+        .sparkle-dot.k2 { top: 44%; left: 66%; width: 13px; height: 13px; animation-delay: 0.7s; }
+        .sparkle-dot.k3 { top: 64%; left: 42%; width: 8px; height: 8px; animation-delay: 1.2s; }
+        .sparkle-dot.k4 { top: 32%; left: 54%; width: 9px; height: 9px; animation-delay: 1.6s; }
+
+        @keyframes liveSparkle {
+            0%, 100% { transform: scale(0.2); opacity: 0; }
+            50%      { transform: scale(1.25); opacity: 0.95; }
+        }
+
+        /* Top LIVE badge & bottom controls */
+        .live-badge-pill {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 5;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(17, 42, 26, 0.76);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(244, 223, 171, 0.45);
+            color: #f4dfab;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        }
+
+        .live-photo-stage.playing .live-badge-pill {
+            background: rgba(198, 160, 82, 0.94);
+            color: #112a1a;
+            border-color: #f4dfab;
+        }
+
+        .live-photo-stage.playing .live-ring-svg {
+            animation: liveRingSpin 2.4s linear infinite;
+        }
+
+        @keyframes liveRingSpin {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+        }
+
+        .live-controls-bar {
+            position: absolute;
+            left: 10px;
+            right: 10px;
+            bottom: 10px;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .live-ctrl-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(17, 42, 26, 0.76);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: #fbf8f0;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            padding: 5px 11px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .live-ctrl-btn:hover {
+            background: rgba(30, 70, 44, 0.94);
+            border-color: rgba(244, 223, 171, 0.55);
+        }
+
+        .live-ctrl-btn.active {
+            background: rgba(198, 160, 82, 0.92);
+            color: #112a1a;
+            border-color: #f4dfab;
+        }
+
+        .live-progress-track {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.16);
+            z-index: 6;
+            overflow: hidden;
+        }
+
+        .live-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #e7cb88, #c6a052);
+        }
+
+        .live-photo-stage.playing .live-progress-fill {
+            animation: liveProgressBar 3.2s linear forwards;
+        }
+
+        .live-photo-stage.looping.playing .live-progress-fill {
+            width: 100%;
+            animation: none;
+        }
+
+        @keyframes liveProgressBar {
+            from { width: 0%; }
+            to   { width: 100%; }
         }
 
         .product-thumb.warm-peach {
@@ -1147,26 +1649,28 @@ $activePage = $activePage ?? 'explore';
 
         .product-rating {
             font-size: 11px;
-            font-weight: 800;
-            color: var(--forest);
-            background: #eef3ea;
-            padding: 2px 7px;
-            border-radius: 999px;
+            font-weight: 700;
+            color: var(--gold-text);
+            background: var(--gold-soft);
+            padding: 2px 8px;
+            border-radius: 6px;
         }
 
         .product-title {
-            font-size: 15.5px;
-            font-weight: 800;
-            color: var(--text-dark);
-            margin-bottom: 6px;
-            letter-spacing: -0.3px;
+            font-family: var(--font-sans);
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--forest);
+            margin-bottom: 5px;
+            line-height: 1.3;
+            letter-spacing: -0.2px;
         }
 
         .product-meta {
-            font-size: 12px;
+            font-size: 12.5px;
             color: var(--text-muted);
             margin-bottom: 14px;
-            line-height: 1.45;
+            line-height: 1.5;
         }
 
         .product-footer {
@@ -1175,42 +1679,43 @@ $activePage = $activePage ?? 'explore';
             align-items: center;
             justify-content: space-between;
             padding-top: 12px;
-            border-top: 1px solid #f0f3ed;
+            border-top: 1px solid #eee7da;
         }
 
         .product-price {
-            font-size: 15px;
-            font-weight: 800;
+            font-size: 15.5px;
+            font-weight: 700;
             color: var(--forest);
         }
 
         .product-prep {
-            font-size: 11px;
-            color: #879489;
-            font-weight: 600;
-            margin-left: 6px;
+            font-size: 11.5px;
+            color: var(--text-muted);
+            font-weight: 500;
+            margin-left: 5px;
         }
 
         .add-cart-btn {
-            background: #eaf1e3;
-            color: var(--forest);
-            border: none;
+            background: var(--forest);
+            color: #f6e7c1;
+            border: 1px solid rgba(198, 160, 82, 0.35);
             padding: 7px 14px;
-            border-radius: 9px;
+            border-radius: 8px;
             font-size: 12px;
-            font-weight: 800;
+            font-weight: 600;
             cursor: pointer;
             transition: all 0.15s;
         }
 
         .add-cart-btn:hover {
-            background: var(--forest);
-            color: #ffffff;
+            background: #112a1a;
+            border-color: var(--gold);
         }
 
         .add-cart-btn.added {
-            background: var(--forest);
-            color: var(--lime);
+            background: var(--gold-soft);
+            color: var(--forest);
+            border-color: #d6bf8d;
         }
 
         /* Empty State */
@@ -1571,14 +2076,18 @@ $activePage = $activePage ?? 'explore';
         /* Modal */
         .modal-backdrop {
             position: fixed;
-            inset: 0;
-            background: rgba(20, 32, 23, 0.42);
-            backdrop-filter: blur(3px);
-            z-index: 110;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(20, 32, 23, 0.48);
+            backdrop-filter: blur(4px);
+            z-index: 9999;
             display: none;
-            align-items: center;
+            align-items: flex-start;
             justify-content: center;
-            padding: 20px;
+            padding: 5vh 20px 24px;
+            overflow-y: auto;
         }
 
         .modal-backdrop.open {
@@ -1588,10 +2097,13 @@ $activePage = $activePage ?? 'explore';
         .modal-card {
             background: #ffffff;
             width: min(480px, 100%);
+            max-height: 90vh;
+            overflow-y: auto;
             border-radius: 22px;
-            padding: 28px;
-            box-shadow: 0 24px 48px rgba(18, 32, 22, 0.18);
+            padding: 24px 26px;
+            box-shadow: 0 24px 48px rgba(18, 32, 22, 0.22);
             position: relative;
+            margin: 0 auto;
         }
 
         .modal-card h3 {
@@ -1702,12 +2214,13 @@ $activePage = $activePage ?? 'explore';
            UTEM CAMPUS MAP SECTION STYLES
            ========================================== */
         .campus-map-section {
-            background: #ffffff;
-            border: 1px solid rgba(30, 61, 41, 0.12);
-            border-radius: 20px;
-            margin-bottom: 24px;
+            background: var(--surface);
+            border: 1px solid var(--border-color);
+            border-top: 2px solid var(--gold);
+            border-radius: 16px;
+            margin-bottom: 26px;
             padding: 24px;
-            box-shadow: 0 10px 30px rgba(27, 46, 33, 0.04);
+            box-shadow: 0 10px 30px rgba(18, 43, 32, 0.04);
             position: relative;
             overflow: hidden;
         }
@@ -1720,7 +2233,7 @@ $activePage = $activePage ?? 'explore';
             gap: 16px;
             margin-bottom: 18px;
             padding-bottom: 14px;
-            border-bottom: 1px solid #edf1eb;
+            border-bottom: 1px solid #ede6d8;
         }
 
         .map-header-left {
@@ -1730,24 +2243,23 @@ $activePage = $activePage ?? 'explore';
         }
 
         .map-badge-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #1e3d29, #2b5439);
-            color: #cbe896;
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            background: var(--forest);
+            color: #e7cb88;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 22px;
             flex-shrink: 0;
-            box-shadow: 0 4px 12px rgba(30, 61, 41, 0.2);
         }
 
         .map-title-wrap h3 {
-            font-size: 19px;
-            font-weight: 800;
+            font-family: var(--font-sans);
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
             color: var(--forest);
-            letter-spacing: -0.4px;
             margin-bottom: 2px;
             display: flex;
             align-items: center;
@@ -2175,44 +2687,71 @@ $activePage = $activePage ?? 'explore';
 <body>
     <!-- SIDEBAR -->
     <aside class="sidebar">
-        <a href="index.php" class="logo-area">
+        <a href="<?= $homeHref ?>" class="logo-area">
             <div class="logo-badge">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                    <path
-                        d="M12 2.5c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5 4.6-.7 6.8-2.9 7.5-7.5Z" />
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 14h18" />
+                    <path d="M5 14a7 7 0 0 0 14 0" />
+                    <path d="M8 10V7" />
+                    <path d="M12 10V5" />
+                    <path d="M16 10V7" />
                 </svg>
             </div>
             <div class="logo-text">
-                <div class="logo-title">unifood<span class="dot">✦</span></div>
-                <div class="logo-tagline">Good Food. Good Mood.</div>
+                <div class="logo-title">unifood<span class="dot">.</span></div>
+                <div class="logo-tagline">UTeM Campus Dining</div>
             </div>
         </a>
 
         <div class="nav-links">
-            <a href="index.php" class="nav-item <?= $activePage === 'explore' ? 'active' : '' ?>">
+            <?php if ($isSuperAdmin): ?>
+            <a href="admin.php" class="<?= $navAdminClass ?>">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                        <path
-                            d="M12 2.5c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5 4.6-.7 6.8-2.9 7.5-7.5Z" />
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
                     </svg>
-                    Explore food
+                    Admin dashboard
+                </span>
+                <span class="nav-badge visible">Admin</span>
+            </a>
+            <a href="vendor_analytics.php" class="<?= $navAnalyticsClass ?>">
+                <span class="nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="20" x2="18" y2="10"></line>
+                        <line x1="12" y1="20" x2="12" y2="4"></line>
+                        <line x1="6" y1="20" x2="6" y2="14"></line>
+                    </svg>
+                    Sales analytics
+                </span>
+            </a>
+            <?php endif; ?>
+            <?php if (!$isSuperAdmin && !$isVendorRole): ?>
+            <a href="index.php" class="<?= $navExploreClass ?>">
+                <span class="nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path>
+                        <path d="M7 2v20"></path>
+                        <path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path>
+                    </svg>
+                    Browse food
                 </span>
             </a>
             <a href="index.php#campus-map-section" class="nav-item">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
                         <line x1="8" y1="2" x2="8" y2="18"></line>
                         <line x1="16" y1="6" x2="16" y2="22"></line>
                     </svg>
-                    Campus cafe map
+                    Campus map
                 </span>
-                <span class="nav-badge" style="background:#e8f4e6; color:#275b36; font-size:10px; font-weight:800; padding:2px 6px; border-radius:999px;">7 CAFES</span>
             </a>
-            <a href="orders.php" class="nav-item <?= $activePage === 'orders' ? 'active' : '' ?>">
+            <a href="orders.php" class="<?= $navOrdersClass ?>">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                         <polyline points="14 2 14 8 20 8"></polyline>
                         <line x1="16" y1="13" x2="8" y2="13"></line>
@@ -2222,36 +2761,41 @@ $activePage = $activePage ?? 'explore';
                 </span>
                 <span class="nav-badge" id="orders-badge">0</span>
             </a>
-            <a href="favorites.php" class="nav-item <?= $activePage === 'favorites' ? 'active' : '' ?>">
+            <a href="favorites.php" class="<?= $navFavClass ?>">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path
-                            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z">
-                        </path>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                     </svg>
-                    Favorites
+                    Saved
                 </span>
                 <span class="nav-badge" id="favorites-badge">0</span>
             </a>
-            <?php if (isset($_SESSION['role']) && strtolower($_SESSION['role']) === 'seller'): ?>
-            <a href="vendor.php" class="nav-item <?= $activePage === 'vendor' ? 'active' : '' ?>">
+            <?php endif; ?>
+            <?php if ($isVendorRole): ?>
+            <a href="vendor.php" class="<?= $navVendorClass ?>">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
                         <polyline points="9 22 9 12 15 12 15 22"></polyline>
                     </svg>
                     Vendor portal
                 </span>
-                <span class="nav-badge" style="background:#e8f4e6; color:#275b36; font-size:10px; font-weight:800; padding:2px 6px; border-radius:999px;">STALL</span>
+            </a>
+            <a href="vendor_analytics.php" class="<?= $navAnalyticsClass ?>">
+                <span class="nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="20" x2="18" y2="10"></line>
+                        <line x1="12" y1="20" x2="12" y2="4"></line>
+                        <line x1="6" y1="20" x2="6" y2="14"></line>
+                    </svg>
+                    Sales analytics
+                </span>
             </a>
             <?php endif; ?>
-            <?php if (isset($_SESSION['role']) && (strtolower($_SESSION['role']) === 'rider' || strtolower($_SESSION['role']) === 'runner')): ?>
-            <a href="rider.php" class="nav-item <?= $activePage === 'rider' ? 'active' : '' ?>">
+            <?php if ($isRiderRole): ?>
+            <a href="rider.php" class="<?= $navRiderClass ?>">
                 <span class="nav-item-left">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="18.5" cy="17.5" r="3.5"></circle>
                         <circle cx="5.5" cy="17.5" r="3.5"></circle>
                         <circle cx="15" cy="5" r="1"></circle>
@@ -2259,40 +2803,59 @@ $activePage = $activePage ?? 'explore';
                     </svg>
                     Rider portal
                 </span>
-                <span class="nav-badge" style="background:#fff3d6; color:#946300; font-size:10px; font-weight:800; padding:2px 6px; border-radius:999px;">RUNNER 🛵</span>
             </a>
             <?php endif; ?>
+            <button type="button" class="nav-item" onclick="openEWalletModal()">
+                <span class="nav-item-left">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z"></path>
+                        <path d="M16 14h.01"></path>
+                        <path d="M2 7V5a2 2 0 0 1 2-2h12"></path>
+                    </svg>
+                    E-Wallet
+                </span>
+                <span class="nav-badge visible" id="sidebar-wallet-badge">RM 0.00</span>
+            </button>
         </div>
 
+        <?php if (!$isSuperAdmin && !$isVendorRole): ?>
         <div class="sidebar-eco" id="sidebar-eco-card" onclick="toggleEcoPledge()"
-            title="Click to toggle your BYO Container discount">
+            title="Toggle your Bring Your Own Container discount">
             <div class="eco-top">
-                <span class="eco-icon">🌱</span>
-                <span class="eco-status-pill" id="eco-pill-label">Tap to join</span>
+                <span class="eco-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path>
+                        <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>
+                    </svg>
+                </span>
+                <span class="eco-status-pill" id="eco-pill-label">Off</span>
             </div>
-            <h4>A little greener, together.</h4>
-            <p>Bring your own container and make your next meal a little kinder.</p>
-            <span class="eco-highlight">Small choices. Big impact.</span>
+            <h4>Bring your own container</h4>
+            <p>Use a reusable container at self-pickup to get RM 0.50 off your order.</p>
+            <span class="eco-highlight">RM 0.50 discount · Pickup only</span>
         </div>
+        <?php else: ?>
+        <div style="margin-top:auto;"></div>
+        <?php endif; ?>
 
         <div class="sidebar-user">
-            <div class="user-left" onclick="openProfileModal()" title="View account details">
-                <div class="user-avatar" style="<?= $userAvatar ? 'overflow:hidden; padding:0;' : '' ?>">
+            <div class="user-left" onclick="openProfileModal()" title="Edit profile and photo">
+                <div class="user-avatar" id="sidebar-user-avatar" style="<?= $avatarBoxStyle ?>">
                     <?php if ($userAvatar): ?>
-                        <img src="<?= htmlspecialchars($userAvatar, ENT_QUOTES, 'UTF-8') ?>" alt="Avatar" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">
+                        <img src="<?= $userAvatarEsc ?>" alt="Avatar" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">
                     <?php else: ?>
-                        <?= htmlspecialchars($initials, ENT_QUOTES, 'UTF-8') ?>
+                        <?= $initialsEsc ?>
                     <?php endif; ?>
                 </div>
                 <div class="user-info">
-                    <h5><?= htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') ?></h5>
-                    <p><?= htmlspecialchars($role, ENT_QUOTES, 'UTF-8') ?></p>
+                    <h5 id="sidebar-user-name"><?= $fullNameEsc ?></h5>
+                    <p id="sidebar-user-role"><?= $roleEsc ?> · <span style="color:#dfc07a; font-weight:600;">Edit</span></p>
                 </div>
             </div>
             <form method="post">
                 <input type="hidden" name="action" value="logout">
                 <button class="logout-btn" type="submit" title="Sign out">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round">
                         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                         <polyline points="16 17 21 12 16 7"></polyline>
@@ -2308,17 +2871,58 @@ $activePage = $activePage ?? 'explore';
         <!-- Top Navbar -->
         <header class="top-nav">
             <div class="top-actions">
+                <div data-no-i18n="true" style="display:inline-flex; align-items:center; gap:6px; background:#fffdf9; border:1px solid #e4dccb; border-radius:9px; padding:0 10px; height:36px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b89146" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="2" y1="12" x2="22" y2="12"></line>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                    </svg>
+                    <select class="unifood-lang-select" aria-label="Language" onchange="setUniFoodLanguage(this.value)" style="border:none; background:transparent; color:#181b18; font-size:12.5px; font-weight:600; cursor:pointer; outline:none; padding-right:2px;">
+                        <option value="en">English</option>
+                        <option value="ms">Bahasa Melayu</option>
+                        <option value="ta">தமிழ்</option>
+                        <option value="zh">中文</option>
+                    </select>
+                </div>
+                <button type="button" onclick="openProfileModal()" title="Edit profile" style="display:inline-flex; align-items:center; gap:8px; background:#fffdf9; border:1px solid #e4dccb; color:#181b18; padding:5px 12px 5px 6px; border-radius:9px; font-size:12.5px; font-weight:600; cursor:pointer; transition:border-color 0.14s ease;">
+                    <span id="top-user-avatar" style="width:24px; height:24px; border-radius:50%; background:#1e462c; color:#e7cb88; font-size:10.5px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0;">
+                        <?php if ($userAvatar): ?>
+                            <img src="<?= $userAvatarEsc ?>" alt="Avatar" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">
+                        <?php else: ?>
+                            <?= $initialsEsc ?>
+                        <?php endif; ?>
+                    </span>
+                    <span id="top-user-name" style="max-width:140px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= $fullNameEsc ?></span>
+                </button>
+                <?php if (!$isSuperAdmin && !$isVendorRole): ?>
                 <div class="mode-switch" role="group" aria-label="Order fulfillment mode">
                     <button type="button" class="mode-btn active" id="top-mode-pickup" onclick="setOrderMode('pickup')">
-                        <span>🏃</span> Pickup
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+                            <line x1="3" y1="6" x2="21" y2="6"></line>
+                            <path d="M16 10a4 4 0 0 1-8 0"></path>
+                        </svg>
+                        <span>Pickup</span>
                     </button>
                     <button type="button" class="mode-btn" id="top-mode-delivery" onclick="setOrderMode('delivery')">
-                        <span>🛵</span> Delivery
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="18.5" cy="17.5" r="3.5"></circle>
+                            <circle cx="5.5" cy="17.5" r="3.5"></circle>
+                            <circle cx="15" cy="5" r="1"></circle>
+                            <path d="M12 17.5V14l-3-3 4-3 2 3h2"></path>
+                        </svg>
+                        <span>Delivery</span>
                     </button>
                 </div>
                 <button class="help-btn" type="button" title="How UniFood works" onclick="openHelpModal()">?</button>
                 <button class="bag-btn" id="bag-button" type="button" onclick="openBagDrawer()">
-                    <span id="bag-btn-label">Bag 0</span> ↗
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <path d="M16 10a4 4 0 0 1-8 0"></path>
+                    </svg>
+                    <span id="bag-btn-label">Bag 0</span>
                 </button>
+                <?php endif; ?>
             </div>
         </header>

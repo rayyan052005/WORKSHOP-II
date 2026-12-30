@@ -1,18 +1,10 @@
-# Composer / Laravel dependencies
-/vendor/
-/laravel-app/vendor/
-/node_modules/
-/laravel-app/node_modules/
-
-# Environment & local config
+# Secrets & local-only overrides
 .env
-/laravel-app/.env
-/laravel-app/storage/logs/*.log
-/laravel-app/storage/framework/cache/data/*
-/laravel-app/storage/framework/sessions/*
-/laravel-app/storage/framework/views/*.php
+mail_config.local.php
+db_nodes_config.local.php
 
-# Temporary & OS files
-scratch*.php
-.DS_Store
-Thumbs.db
+# Unused legacy folder & logs
+laravel-app/
+*.log
+*.tmp
+uploads/last_verification_email.html

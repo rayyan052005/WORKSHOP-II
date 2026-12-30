@@ -17,8 +17,9 @@ function getDishSvg(cat) {
 const DEFAULT_MEALS = [
     {
         id: 'nasi-lemak',
+        sellerId: 1,
         title: 'Nasi Lemak Ayam Berempah',
-        stall: 'Warung Bonda · Central court',
+        stall: 'Cafe Abang Mirul · Main Campus',
         category: 'local',
         badge: 'CAMPUS FAVORITE',
         theme: 'warm-peach',
@@ -38,8 +39,9 @@ const DEFAULT_MEALS = [
     },
     {
         id: 'teriyaki-bowl',
+        sellerId: 2,
         title: 'Teriyaki Chicken Harvest Bowl',
-        stall: 'Green Bowl · Level 1',
+        stall: 'AL Baek Cafe · Engineering Campus',
         category: 'healthy',
         badge: 'FEEL-GOOD FOOD',
         theme: 'sage-green',
@@ -58,8 +60,9 @@ const DEFAULT_MEALS = [
     },
     {
         id: 'crispy-burger',
+        sellerId: 2,
         title: 'Crispy Chicken Melt Burger',
-        stall: 'Student Burger Lab',
+        stall: 'AL Baek Cafe · Engineering Campus',
         category: 'western',
         badge: 'BESTSELLER',
         theme: 'warm-sand',
@@ -78,8 +81,9 @@ const DEFAULT_MEALS = [
     },
     {
         id: 'iced-matcha',
+        sellerId: 2,
         title: 'Oat Milk Dirty Matcha Latte',
-        stall: 'Campus Brew Bar',
+        stall: 'AL Baek Cafe · Engineering Campus',
         category: 'drinks',
         badge: 'STUDY FUEL',
         theme: 'soft-mint',
@@ -98,8 +102,9 @@ const DEFAULT_MEALS = [
     },
     {
         id: 'char-kuey-teow',
+        sellerId: 1,
         title: 'Wok-Hei Penang Char Kuey Teow',
-        stall: 'Uncle Lim Wok · Central court',
+        stall: 'Cafe Abang Mirul · Main Campus',
         category: 'local',
         badge: 'HOT FROM WOK',
         theme: 'cream-gold',
@@ -118,8 +123,9 @@ const DEFAULT_MEALS = [
     },
     {
         id: 'kaya-toast-set',
+        sellerId: 1,
         title: 'Crispy Kaya Butter Toast & Eggs',
-        stall: 'Kopitiam Kita',
+        stall: 'Cafe Abang Mirul · Main Campus',
         category: 'snacks',
         badge: 'QUICK BITE',
         theme: 'berry-cream',
@@ -146,40 +152,71 @@ function selectStallFilter(stallName, btn) {
     if (btn) {
         btn.classList.add('active');
     } else {
-        const matchingBtn = document.querySelector(`.vendor-filter-pill[data-stall="${currentStallFilter}"]`);
+        const matchingBtn = Array.from(document.querySelectorAll('.vendor-filter-pill'))
+            .find(p => (p.dataset.stall || '') === currentStallFilter);
         if (matchingBtn) matchingBtn.classList.add('active');
     }
     if (typeof renderProducts === 'function') renderProducts();
 }
 
-// Sync meals from PostgreSQL Server and localStorage
+function isSellerClosed(sellerId, stallLabel) {
+    const closedList = Array.isArray(window.CLOSED_SELLERS) ? window.CLOSED_SELLERS : [];
+    if (!closedList.length) return false;
+    const sid = sellerId ? parseInt(sellerId, 10) : 0;
+    const sLow = String(stallLabel || '').toLowerCase();
+    return closedList.some(c => {
+        if (sid > 0 && parseInt(c.id, 10) === sid) return true;
+        const cName = String(c.stall_name || '').trim().toLowerCase();
+        return cName !== '' && sLow.includes(cName);
+    });
+}
+
+// Sync meals from PostgreSQL Server (only open stalls) and localStorage
 function syncMealsData() {
     const serverItems = window.SERVER_MENU_ITEMS || [];
-    const formattedServer = serverItems.map(item => ({
-        id: 'db_' + item.id,
-        sellerId: item.seller_id ? parseInt(item.seller_id, 10) : (item.sellerId ? parseInt(item.sellerId, 10) : null),
-        title: item.title,
-        stall: item.stall ? `${item.stall} · ${item.campus_location || 'Campus'}` : 'Campus Food Stall',
-        category: item.category || 'local',
-        badge: item.badge || 'CAMPUS PICK',
-        theme: item.category === 'healthy' ? 'sage-green' : (item.category === 'western' ? 'warm-sand' : (item.category === 'drinks' ? 'soft-mint' : (item.category === 'snacks' ? 'berry-cream' : 'warm-peach'))),
-        price: parseFloat(item.price),
-        prepMins: parseInt(item.prepMins, 10) || 8,
-        quantity: item.quantity !== undefined ? parseInt(item.quantity, 10) : 50,
-        imageUrl: item.imageUrl || '',
-        rating: 5.0,
-        popularRank: 1,
-        desc: item.desc || 'Freshly made at campus stall.',
-        available: item.available !== false && (item.quantity === undefined || parseInt(item.quantity, 10) > 0),
-        svg: getDishSvg(item.category)
-    }));
+    const hasLiveServer = Boolean(window.HAS_LIVE_SERVER_MENU);
+
+    const formattedServer = serverItems
+        .filter(item => item.shop_open !== false && !isSellerClosed(item.seller_id || item.sellerId, item.stall))
+        .map(item => ({
+            id: 'db_' + item.id,
+            dbId: parseInt(item.id, 10) || 0,
+            sellerId: item.seller_id ? parseInt(item.seller_id, 10) : (item.sellerId ? parseInt(item.sellerId, 10) : null),
+            title: item.title,
+            stall: item.stall ? `${item.stall} · ${item.campus_location || 'Campus'}` : 'Campus Food Stall',
+            category: item.category || 'local',
+            badge: item.badge || 'CAMPUS PICK',
+            theme: item.category === 'healthy' ? 'sage-green' : (item.category === 'western' ? 'warm-sand' : (item.category === 'drinks' ? 'soft-mint' : (item.category === 'snacks' ? 'berry-cream' : 'warm-peach'))),
+            price: parseFloat(item.price),
+            prepMins: (parseInt(item.prepMins, 10) || 8) + (parseInt(item.prepOffset, 10) || 0),
+            prepOffset: parseInt(item.prepOffset, 10) || 0,
+            addons: (() => { try { const a = JSON.parse(item.addonsJson || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(),
+            quantity: item.quantity !== undefined ? parseInt(item.quantity, 10) : 50,
+            imageUrl: item.imageUrl || '',
+            rating: item.rating ? parseFloat(item.rating) : 5.0,
+            reviewCount: item.reviewCount !== undefined ? parseInt(item.reviewCount, 10) : 0,
+            popularRank: 1,
+            desc: item.desc || 'Freshly made at campus stall.',
+            available: item.available !== false && (item.quantity === undefined || parseInt(item.quantity, 10) > 0),
+            svg: getDishSvg(item.category)
+        }));
 
     const customLocal = JSON.parse(localStorage.getItem('unifood_custom_meals') || '[]');
     const combined = [];
     const seenTitles = new Set();
 
-    // 1. Add localStorage custom items (instant client-side add)
+    // 1. Add PostgreSQL server items from open stalls first
+    formattedServer.forEach(m => {
+        const key = m.title.trim().toLowerCase();
+        if (!seenTitles.has(key)) {
+            seenTitles.add(key);
+            combined.push(m);
+        }
+    });
+
+    // 2. Add localStorage custom items ONLY if their stall is not closed
     customLocal.forEach(m => {
+        if (isSellerClosed(m.sellerId, m.stall)) return;
         const key = m.title.trim().toLowerCase();
         if (!seenTitles.has(key)) {
             seenTitles.add(key);
@@ -190,25 +227,19 @@ function syncMealsData() {
         }
     });
 
-    // 2. Add PostgreSQL server items
-    formattedServer.forEach(m => {
-        const key = m.title.trim().toLowerCase();
-        if (!seenTitles.has(key)) {
-            seenTitles.add(key);
-            combined.push(m);
-        }
-    });
-
-    // 3. Add default campus meals
-    DEFAULT_MEALS.forEach(m => {
-        const key = m.title.trim().toLowerCase();
-        if (!seenTitles.has(key)) {
-            seenTitles.add(key);
-            if (m.quantity === undefined) m.quantity = 50;
-            if (m.imageUrl === undefined) m.imageUrl = '';
-            combined.push(m);
-        }
-    });
+    // 3. Fallback default campus meals ONLY when offline (no live DB menu) and not closed
+    if (!hasLiveServer) {
+        DEFAULT_MEALS.forEach(m => {
+            if (isSellerClosed(m.sellerId, m.stall)) return;
+            const key = m.title.trim().toLowerCase();
+            if (!seenTitles.has(key)) {
+                seenTitles.add(key);
+                if (m.quantity === undefined) m.quantity = 50;
+                if (m.imageUrl === undefined) m.imageUrl = '';
+                combined.push(m);
+            }
+        });
+    }
 
     MEALS = combined;
 }
@@ -216,26 +247,45 @@ function syncMealsData() {
 // Initialize synchronized meals
 syncMealsData();
 
+function pruneClosedBagItems(notify = false) {
+    if (!window.HAS_LIVE_SERVER_MENU || !bag || typeof bag !== 'object') return false;
+    let removed = false;
+    Object.keys(bag).forEach(id => {
+        const meal = MEALS.find(m => m.id === id);
+        if (!meal || isSellerClosed(meal.sellerId, meal.stall)) {
+            delete bag[id];
+            removed = true;
+        }
+    });
+    if (removed) {
+        saveState();
+        if (notify && typeof showToast === 'function') {
+            showToast('Removed item(s) from your bag because the stall is currently closed.', null);
+        }
+    }
+    return removed;
+}
+
 const BANNER_SLIDES = [
     {
-        eyebrow: 'LESS WAITING. MORE LIVING.',
-        heading: 'Big appetite.<br>Small student budget.',
-        desc: 'Skip the queue with self-pickup or get it delivered straight to your hostel or faculty.',
-        cta: 'Find your next bite',
+        eyebrow: 'Self-pickup & campus delivery',
+        heading: 'Skip the cafeteria queue<br><em>between classes.</em>',
+        desc: 'Order ahead from verified UTeM stalls and collect at the counter, or have a student runner bring it to your block.',
+        cta: 'Browse menu',
         action: 'scroll'
     },
     {
-        eyebrow: 'CAMPUS RUNNER DELIVERY',
-        heading: 'Studying at the library<br>or hostel room?',
-        desc: 'Switch to Campus Delivery for just RM 2.00 (Free for orders RM 25+) and let our student runners bring it to you.',
-        cta: 'Switch to Delivery 🛵',
+        eyebrow: 'Campus runner delivery',
+        heading: 'Studying at the library<br><em>or hostel block?</em>',
+        desc: 'Delivery fees scale fairly by distance from the stall to your building (starting from RM 2.00).',
+        cta: 'Switch to delivery',
         action: 'delivery'
     },
     {
-        eyebrow: 'GREEN CAMPUS INITIATIVE',
-        heading: 'Bring a container.<br>Save RM 0.50 instantly.',
-        desc: 'Join hundreds of students cutting single-use packaging every lunch break.',
-        cta: 'Activate eco pledge',
+        eyebrow: 'Bring your own container',
+        heading: 'Bring a reusable box.<br><em>Save RM 0.50 on pickup.</em>',
+        desc: 'Cut down on single-use packaging on self-pickup orders and get an instant RM 0.50 discount in your bag.',
+        cta: 'Turn on discount',
         action: 'eco'
     }
 ];
@@ -269,6 +319,41 @@ if (Array.isArray(orders) && orders.length > 0) {
 }
 let ecoPledge = JSON.parse(localStorage.getItem('unifood_eco') || 'false');
 let toastTimer = null;
+
+window.REVIEW_ELIGIBILITY = {
+    loaded: false,
+    isAdmin: false,
+    hasDelivered: false,
+    menuIds: new Set(),
+    sellerIds: new Set(),
+    riderIds: new Set()
+};
+
+function canReviewMenu(menuDbId) {
+    const e = window.REVIEW_ELIGIBILITY;
+    if (!e) return false;
+    if (e.isAdmin) return true;
+    return e.menuIds.has(Number(menuDbId));
+}
+
+async function loadReviewEligibility() {
+    try {
+        const res = await fetch('api_review.php?action=eligibility&_=' + Date.now());
+        const data = await res.json();
+        if (data && data.success) {
+            window.REVIEW_ELIGIBILITY = {
+                loaded: true,
+                isAdmin: Boolean(data.is_admin),
+                hasDelivered: Boolean(data.has_delivered_orders),
+                menuIds: new Set((data.menu_ids || []).map(Number)),
+                sellerIds: new Set((data.seller_ids || []).map(Number)),
+                riderIds: new Set((data.rider_ids || []).map(Number))
+            };
+            if (typeof renderProducts === 'function') renderProducts();
+            if (typeof renderFavorites === 'function') renderFavorites();
+        }
+    } catch (e) {}
+}
 
 function getMyOrders() {
     return orders.filter(o => o && String(o.userId) === CURRENT_USER_ID);
@@ -332,15 +417,15 @@ function setOrderMode(mode, silent = false) {
     if (pickupPanel) pickupPanel.style.display = mode === 'pickup' ? 'block' : 'none';
     if (deliveryPanel) deliveryPanel.style.display = mode === 'delivery' ? 'block' : 'none';
 
-    // Update sub-location text in top bar
+    // Update sub-location text in top bar & refresh pickup-only eco container UI
     updateLocationHeader();
-    updateBagUI();
+    updateEcoUI();
 
     if (!silent) {
         if (mode === 'delivery') {
-            showToast(`🛵 Switched to Campus Delivery (${deliverySpot})`, 'Change Spot', openBagDrawer);
+            showToast(`Switched to delivery (${deliverySpot})`, 'Change spot', openBagDrawer);
         } else {
-            showToast(`🏃 Switched to Self Pickup at ${currentCourt}`, null);
+            showToast(`Switched to self-pickup at ${currentCourt}`, null);
         }
     }
 }
@@ -352,6 +437,71 @@ function saveDeliverySpot() {
     if (noteInput) deliveryNote = noteInput.value.trim();
     saveState();
     updateLocationHeader();
+    updateBagUI();
+}
+
+// UTeM Durian Tunggal GPS coordinates for distance-based delivery fee calculation
+const UTEM_COORDS = {
+    // Drop-off destinations
+    'FTMK':                        { lat: 2.3145, lng: 102.3218 },
+    'STEP':                        { lat: 2.3132, lng: 102.3195 },
+    'Kolej Kediaman Al-Jazari':    { lat: 2.3168, lng: 102.3215 },
+    'FTKEK':                       { lat: 2.3118, lng: 102.3252 },
+    'FTKE':                        { lat: 2.3112, lng: 102.3270 },
+    'FTKM':                        { lat: 2.3105, lng: 102.3292 },
+    'FTKIP':                       { lat: 2.3095, lng: 102.3315 },
+    'Kolej Kediaman Satria':       { lat: 2.3090, lng: 102.3135 },
+    'Kolej Kediaman Lestari':      { lat: 2.3155, lng: 102.3350 },
+    // Stall / Cafe origins
+    'Cafe Abang Mirul':            { lat: 2.3138, lng: 102.3210 },
+    'LAPAU LAB':                   { lat: 2.3138, lng: 102.3210 },
+    'AL Baek Cafe':                { lat: 2.3112, lng: 102.3270 },
+    'ZUS Coffee Durian Tunggal':   { lat: 2.3125, lng: 102.2830 },
+    "McDonald's Taman Buaya DT":   { lat: 2.2755, lng: 102.2975 }
+};
+
+function resolveStallCoords(stallLabel) {
+    const s = String(stallLabel || '').toLowerCase();
+    if (s.includes('mcdonald') || s.includes('mcd')) return { name: "McDonald's Taman Buaya DT", ...UTEM_COORDS["McDonald's Taman Buaya DT"] };
+    if (s.includes('zus')) return { name: 'ZUS Coffee Durian Tunggal', ...UTEM_COORDS['ZUS Coffee Durian Tunggal'] };
+    if (s.includes('baek') || s.includes('engineering')) return { name: 'AL Baek Cafe', ...UTEM_COORDS['AL Baek Cafe'] };
+    if (s.includes('lapau')) return { name: 'LAPAU LAB', ...UTEM_COORDS['LAPAU LAB'] };
+    return { name: 'Cafe Abang Mirul (Main Campus)', ...UTEM_COORDS['Cafe Abang Mirul'] };
+}
+
+function calculateDeliveryQuote(stallLabel, destination) {
+    const origin = resolveStallCoords(stallLabel);
+    const dest = UTEM_COORDS[destination] || UTEM_COORDS['Kolej Kediaman Satria'];
+
+    const toRad = d => d * Math.PI / 180;
+    const R = 6371;
+    const dLat = toRad(dest.lat - origin.lat);
+    const dLng = toRad(dest.lng - origin.lng);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(origin.lat)) * Math.cos(toRad(dest.lat)) * Math.sin(dLng / 2) ** 2;
+    const straightKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const roadKm = Math.max(0.4, Math.round(straightKm * 1.35 * 10) / 10);
+
+    let fee = 2.00;
+    if (roadKm <= 0.5) fee = 2.00;
+    else if (roadKm <= 0.9) fee = 2.50;
+    else if (roadKm <= 1.4) fee = 3.00;
+    else if (roadKm <= 2.0) fee = 3.50;
+    else if (roadKm <= 3.0) fee = 4.00;
+    else if (roadKm <= 5.0) fee = 5.50;
+    else if (roadKm <= 6.0) fee = 6.50;
+    else if (roadKm <= 7.0) fee = 7.50;
+    else fee = 8.50;
+
+    return { originName: origin.name, destination, distanceKm: roadKm, fee };
+}
+
+function getPrimaryBagStall() {
+    const entries = Object.entries(bag || {});
+    if (entries.length > 0) {
+        const meal = MEALS.find(m => m.id === entries[0][0]);
+        if (meal && meal.stall) return meal.stall;
+    }
+    return currentCourt || 'Cafe Abang Mirul';
 }
 
 function updateLocationHeader() {
@@ -448,36 +598,72 @@ function handleBannerAction() {
         setOrderMode('delivery');
         openBagDrawer();
     } else if (action === 'eco') {
-        if (!ecoPledge) toggleEcoPledge();
+        if (orderMode !== 'pickup') {
+            setOrderMode('pickup', true);
+        }
+        if (!ecoPledge) {
+            ecoPledge = true;
+            saveState();
+        }
+        updateEcoUI();
+        showToast('Switched to self-pickup with own container discount (-RM 0.50).', null);
         openBagDrawer();
     }
 }
 
-/* ECO CONTAINER PLEDGE */
+/* ECO CONTAINER PLEDGE (SELF-PICKUP ONLY) */
 function updateEcoUI() {
+    const isPickup = orderMode === 'pickup';
+    const activeNow = ecoPledge && isPickup;
     const card = document.getElementById('sidebar-eco-card');
     const label = document.getElementById('eco-pill-label');
+    const ecoRow = document.getElementById('bag-eco-row');
     const checkbox = document.getElementById('bag-eco-checkbox');
 
-    if (card) card.classList.toggle('active', ecoPledge);
-    if (label) label.textContent = ecoPledge ? '✓ Active (-RM 0.50)' : 'Tap to join';
-    if (checkbox) checkbox.checked = ecoPledge;
+    if (card) card.classList.toggle('active', activeNow);
+    if (label) label.textContent = !isPickup ? 'Pickup only' : (ecoPledge ? 'Active (-RM 0.50)' : 'Off');
+    if (ecoRow) ecoRow.style.display = isPickup ? 'flex' : 'none';
+    if (checkbox) {
+        checkbox.checked = activeNow;
+        checkbox.disabled = !isPickup;
+    }
     updateBagUI();
 }
 
 function toggleEcoPledge() {
+    if (orderMode !== 'pickup') {
+        showToast(
+            'Own container discount is only available for self-pickup.',
+            'Switch to Pickup',
+            () => {
+                setOrderMode('pickup', true);
+                ecoPledge = true;
+                saveState();
+                updateEcoUI();
+                openBagDrawer();
+            }
+        );
+        return;
+    }
     ecoPledge = !ecoPledge;
     saveState();
     updateEcoUI();
     showToast(
         ecoPledge
-            ? '🌱 BYO Container active! RM 0.50 off your bag.'
-            : 'BYO Container discount removed.',
+            ? 'Own container discount active (-RM 0.50 on self-pickup).'
+            : 'Own container discount turned off.',
         'View Bag'
     );
 }
 
 function toggleEcoFromBag(checked) {
+    if (orderMode !== 'pickup') {
+        ecoPledge = false;
+        saveState();
+        updateEcoUI();
+        showToast('Own container discount is only available for self-pickup.', null);
+        return;
+    }
     ecoPledge = checked;
     saveState();
     updateEcoUI();
@@ -508,6 +694,38 @@ function clearSearch() {
     if (typeof renderProducts === 'function') renderProducts();
 }
 
+function quickSearchTerm(term) {
+    const searchInput = document.getElementById('search-input');
+    if (!searchInput) return;
+    searchInput.value = term;
+    handleSearchInput();
+    const target = document.getElementById('catalog-heading') || document.getElementById('products-grid');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function handleSearchKeydown(e) {
+    if (e && e.key === 'Enter') {
+        e.preventDefault();
+        handleSearchInput();
+        const target = document.getElementById('catalog-heading') || document.getElementById('products-grid');
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+// Press '/' anywhere outside inputs to jump directly to the spotlight search bar
+document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+        e.preventDefault();
+        searchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        searchInput.focus();
+        searchInput.select();
+    }
+});
+
 function resetFilters() {
     currentCategory = 'all';
     currentStallFilter = 'all';
@@ -528,7 +746,7 @@ function resetFilters() {
     });
 
     if (typeof renderProducts === 'function') renderProducts();
-    showToast('Showing all fresh campus picks ✦', null);
+    showToast('Filters reset.', null);
 }
 
 /* FAVORITES */
@@ -538,10 +756,10 @@ function toggleFavorite(mealId, e) {
     const meal = MEALS.find(m => m.id === mealId);
     if (idx > -1) {
         favorites.splice(idx, 1);
-        showToast(`Removed ${meal ? meal.title : 'item'} from Favorites`, null);
+        showToast(`Removed ${meal ? meal.title : 'item'} from saved`, null);
     } else {
         favorites.push(mealId);
-        showToast(`♥ Saved ${meal ? meal.title : 'item'} to Favorites`, 'View Favorites', () => window.location.href = 'favorites.php');
+        showToast(`Saved ${meal ? meal.title : 'item'}`, 'View saved', () => window.location.href = 'favorites.php');
     }
     saveState();
     updateBadges();
@@ -554,7 +772,8 @@ function createCardHTML(meal) {
     const isLiked = favorites.includes(meal.id);
     const qtyInBag = bag[meal.id] || 0;
     const isAvailable = meal.available !== false && (meal.quantity === undefined || parseInt(meal.quantity, 10) > 0);
-    const timeLabel = orderMode === 'delivery' ? `${meal.prepMins + 10} mins deliv` : `${meal.prepMins} mins pickup`;
+    const busySuffix = (meal.prepOffset && meal.prepOffset > 0) ? ` · Busy +${meal.prepOffset}m` : '';
+    const timeLabel = (orderMode === 'delivery' ? `${meal.prepMins + 10} mins deliv` : `${meal.prepMins} mins pickup`) + busySuffix;
 
     // Photo or SVG Thumbnail
     const visualContent = meal.imageUrl
@@ -569,6 +788,12 @@ function createCardHTML(meal) {
         stockBadge = `<span style="font-size:10px; font-weight:800; background:#fff2e8; color:#d9531e; padding:2px 7px; border-radius:999px;">Only ${meal.quantity} left</span>`;
     }
 
+    const safeMenuTitle = String(meal.title || '').replace(/'/g, "\\'");
+    const menuDbId = meal.dbId || parseInt(String(meal.id).replace(/^db_/, ''), 10) || 0;
+    const revCnt = meal.reviewCount || 0;
+    const ratingBadgeText = revCnt > 0 ? `★ ${meal.rating.toFixed(1)} (${revCnt})` : `★ ${meal.rating ? meal.rating.toFixed(1) : '5.0'}`;
+    const allowMenuReview = canReviewMenu(menuDbId);
+
     return `
         <article class="product-card ${!isAvailable ? 'sold-out' : ''}" onclick="openMealModal('${meal.id}')" style="${!isAvailable ? 'opacity:0.8;' : ''}">
             <div class="product-thumb ${meal.theme}" style="position:relative; overflow:hidden;">
@@ -581,7 +806,7 @@ function createCardHTML(meal) {
             <div class="product-body">
                 <div class="product-stall-row">
                     <span class="product-stall">${meal.stall}</span>
-                    <span class="product-rating">★ ${meal.rating ? meal.rating.toFixed(1) : '5.0'}</span>
+                    <span class="product-rating" title="Click dish to view reviews">${ratingBadgeText}</span>
                 </div>
                 <div class="product-title" style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                     <span>${meal.title}</span>
@@ -593,12 +818,15 @@ function createCardHTML(meal) {
                         <span class="product-price">RM ${meal.price.toFixed(2)}</span>
                         <span class="product-prep">· ${timeLabel}</span>
                     </div>
-                    ${!isAvailable
-                        ? `<button class="add-cart-btn disabled" type="button" disabled style="opacity:0.6; cursor:not-allowed; background:#8a968c;">Sold out</button>`
-                        : `<button class="add-cart-btn ${qtyInBag > 0 ? 'added' : ''}" type="button" onclick="addToBag('${meal.id}', event)">
-                            ${qtyInBag > 0 ? `✓ In bag (${qtyInBag})` : '+ Add'}
-                           </button>`
-                    }
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        ${allowMenuReview ? `<button type="button" onclick="event.stopPropagation(); openReviewModal('menu', ${menuDbId}, '${safeMenuTitle}', '');" style="background:#fffdf9; border:1px solid #dfd6c3; color:#5b554a; padding:7px 10px; border-radius:8px; font-size:11.5px; font-weight:600; cursor:pointer;" title="Write a review for this delivered dish">Review</button>` : ''}
+                        ${!isAvailable
+                            ? `<button class="add-cart-btn disabled" type="button" disabled style="opacity:0.6; cursor:not-allowed; background:#8a968c;">Sold out</button>`
+                            : `<button class="add-cart-btn ${qtyInBag > 0 ? 'added' : ''}" type="button" onclick="addToBag('${meal.id}', event)">
+                                ${qtyInBag > 0 ? `✓ In bag (${qtyInBag})` : '+ Add'}
+                               </button>`
+                        }
+                    </div>
                 </div>
             </div>
         </article>
@@ -635,17 +863,16 @@ function renderProducts() {
 
     const countEl = document.getElementById('catalog-count');
     if (countEl) {
-        const modeText = orderMode === 'delivery' ? 'available for campus delivery' : `at ${currentCampus}`;
-        countEl.textContent = `${filtered.length} delicious pick${filtered.length === 1 ? '' : 's'} ${modeText}.`;
+        const modeText = orderMode === 'delivery' ? 'available for delivery' : `at ${currentCampus}`;
+        countEl.textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'} ${modeText}.`;
     }
 
     if (filtered.length === 0) {
         grid.innerHTML = `
             <div class="empty-state">
-                <div style="font-size:32px;">🍽️</div>
-                <h4>No campus meals match your search</h4>
-                <p>Try clearing your search filter or switching to All food.</p>
-                <button type="button" onclick="resetFilters()">Reset all filters</button>
+                <h4>No meals match your filter</h4>
+                <p>Try clearing your search or switching back to all stalls and categories.</p>
+                <button type="button" onclick="resetFilters()">Reset filters</button>
             </div>
         `;
         return;
@@ -662,10 +889,9 @@ function renderFavorites() {
     if (favMeals.length === 0) {
         favGrid.innerHTML = `
             <div class="empty-state">
-                <div style="font-size:32px;">💚</div>
-                <h4>No favorites saved yet</h4>
-                <p>Tap the heart icon (♡) on any meal card to save it here for quick ordering between classes.</p>
-                <a href="index.php">Browse campus food</a>
+                <h4>No saved meals yet</h4>
+                <p>Tap the heart icon on any dish to bookmark it here for quick reordering.</p>
+                <a href="index.php">Browse menu</a>
             </div>
         `;
         return;
@@ -674,9 +900,29 @@ function renderFavorites() {
 }
 
 /* BAG & CHECKOUT */
-function addToBag(mealId, e) {
+let bagAddons = JSON.parse(localStorage.getItem('unifood_bag_addons_' + CURRENT_USER_ID) || '{}');
+
+function getBagItemUnitPrice(meal) {
+    if (!meal) return 0;
+    const sel = bagAddons[meal.id];
+    const extra = Array.isArray(sel) ? sel.reduce((s, a) => s + (Number(a.price) || 0), 0) : 0;
+    return Number(meal.price || 0) + extra;
+}
+
+function getBagItemAddonsLabel(mealId) {
+    const sel = bagAddons[mealId];
+    if (!Array.isArray(sel) || !sel.length) return '';
+    return sel.map(a => a.name + (Number(a.price) > 0 ? ` (+RM ${Number(a.price).toFixed(2)})` : '')).join(', ');
+}
+
+function addToBag(mealId, e, selectedAddons = null) {
     if (e) e.stopPropagation();
     bag[mealId] = (bag[mealId] || 0) + 1;
+    if (Array.isArray(selectedAddons)) {
+        if (selectedAddons.length) bagAddons[mealId] = selectedAddons;
+        else delete bagAddons[mealId];
+        localStorage.setItem('unifood_bag_addons_' + CURRENT_USER_ID, JSON.stringify(bagAddons));
+    }
     saveState();
     updateBagUI();
     if (typeof renderProducts === 'function') renderProducts();
@@ -697,6 +943,8 @@ function changeBagQty(mealId, delta) {
     bag[mealId] += delta;
     if (bag[mealId] <= 0) {
         delete bag[mealId];
+        delete bagAddons[mealId];
+        localStorage.setItem('unifood_bag_addons_' + CURRENT_USER_ID, JSON.stringify(bagAddons));
     }
     saveState();
     updateBagUI();
@@ -705,6 +953,7 @@ function changeBagQty(mealId, delta) {
 }
 
 function updateBagUI() {
+    pruneClosedBagItems(false);
     const entries = Object.entries(bag);
     const totalItems = entries.reduce((acc, [, q]) => acc + q, 0);
     const label = document.getElementById('bag-btn-label');
@@ -717,23 +966,25 @@ function updateBagUI() {
 
     if (entries.length === 0) {
         container.innerHTML = `
-            <div style="text-align:center; padding: 36px 12px; color:#6b776d;">
-                <div style="font-size:30px; margin-bottom:8px;">🛍️</div>
-                <strong style="display:block; color:#1b261e; margin-bottom:4px;">Your campus bag is empty</strong>
-                <span style="font-size:12.5px;">Add meals from the menu for self-pickup or campus runner delivery.</span>
+            <div style="text-align:center; padding: 32px 12px; color:#616962;">
+                <strong style="display:block; color:#1a1e1b; margin-bottom:4px;">Your bag is empty</strong>
+                <span style="font-size:12.5px;">Add dishes from the menu for self-pickup or campus delivery.</span>
             </div>
         `;
     } else {
         container.innerHTML = entries.map(([id, qty]) => {
             const meal = MEALS.find(m => m.id === id);
             if (!meal) return '';
-            const lineTotal = meal.price * qty;
+            const unitPrice = getBagItemUnitPrice(meal);
+            const lineTotal = unitPrice * qty;
+            const addonsTxt = getBagItemAddonsLabel(id);
             subtotal += lineTotal;
             return `
                 <div class="bag-item">
                     <div class="bag-item-info">
                         <h5>${meal.title}</h5>
                         <p>${meal.stall}</p>
+                        ${addonsTxt ? `<div style="font-size:11px; color:#8c6a27; font-weight:600; margin-top:2px;">+ ${addonsTxt}</div>` : ''}
                         <div class="item-price">RM ${lineTotal.toFixed(2)}</div>
                     </div>
                     <div class="qty-controls">
@@ -746,16 +997,28 @@ function updateBagUI() {
         }).join('');
     }
 
-    const discount = (ecoPledge && subtotal > 0) ? 0.50 : 0;
-    let deliveryFee = 0;
-    if (orderMode === 'delivery' && subtotal > 0) {
-        deliveryFee = subtotal >= 25 ? 0 : 2.00;
-    }
+    const discount = (orderMode === 'pickup' && ecoPledge && subtotal > 0) ? 0.50 : 0;
+    const promoDiscount = (window.appliedPromo && subtotal > 0) ? Math.min(Math.max(0, subtotal - discount), Number(window.appliedPromo.discount_value || 0)) : 0;
+    const deliveryQuote = calculateDeliveryQuote(getPrimaryBagStall(), deliverySpot || 'Kolej Kediaman Satria');
+    const deliveryFee = (orderMode === 'delivery' && subtotal > 0) ? deliveryQuote.fee : 0;
 
-    const total = Math.max(0, subtotal - discount + deliveryFee);
+    const total = Math.max(0, subtotal - discount - promoDiscount + deliveryFee);
+
+    // Update dynamic delivery quote info in bag drawer & tab
+    const tabDeliv = document.getElementById('drawer-tab-delivery');
+    if (tabDeliv) {
+        tabDeliv.textContent = `Delivery (+RM ${deliveryQuote.fee.toFixed(2)})`;
+    }
+    const quoteBox = document.getElementById('delivery-distance-quote');
+    if (quoteBox) {
+        quoteBox.innerHTML = `Distance: <strong>${deliveryQuote.distanceKm.toFixed(1)} km</strong> (${deliveryQuote.originName} → ${deliveryQuote.destination}) · Fee: <strong style="color:#1e462c;">RM ${deliveryQuote.fee.toFixed(2)}</strong>`;
+    }
 
     const subtotalEl = document.getElementById('summary-subtotal');
     const ecoRowEl = document.getElementById('summary-eco-row');
+    const promoRowEl = document.getElementById('summary-promo-row');
+    const promoLabelEl = document.getElementById('summary-promo-label');
+    const promoValEl = document.getElementById('summary-promo-value');
     const feeLabelEl = document.getElementById('summary-fee-label');
     const feeValEl = document.getElementById('summary-fee-value');
     const totalEl = document.getElementById('summary-total');
@@ -764,21 +1027,21 @@ function updateBagUI() {
 
     if (subtotalEl) subtotalEl.textContent = `RM ${subtotal.toFixed(2)}`;
     if (ecoRowEl) ecoRowEl.style.display = discount > 0 ? 'flex' : 'none';
+    if (promoRowEl) {
+        promoRowEl.style.display = promoDiscount > 0 ? 'flex' : 'none';
+        if (promoLabelEl && window.appliedPromo) promoLabelEl.textContent = `Promo (${window.appliedPromo.promo_id})`;
+        if (promoValEl) promoValEl.textContent = `-RM ${promoDiscount.toFixed(2)}`;
+    }
 
     if (feeLabelEl && feeValEl) {
         if (orderMode === 'delivery') {
-            feeLabelEl.textContent = '🛵 Campus runner delivery';
-            if (subtotal >= 25) {
-                feeValEl.textContent = 'FREE (RM 25+)';
-                feeValEl.style.color = '#2b6a3e';
-            } else {
-                feeValEl.textContent = 'RM 2.00';
-                feeValEl.style.color = '#1b261e';
-            }
+            feeLabelEl.textContent = `Delivery fee (${deliveryQuote.distanceKm.toFixed(1)} km)`;
+            feeValEl.textContent = `RM ${deliveryQuote.fee.toFixed(2)}`;
+            feeValEl.style.color = '#181b18';
         } else {
-            feeLabelEl.textContent = '🏃 Campus self-pickup';
-            feeValEl.textContent = 'FREE';
-            feeValEl.style.color = '#2b6a3e';
+            feeLabelEl.textContent = 'Self-pickup fee';
+            feeValEl.textContent = 'Free';
+            feeValEl.style.color = '#1e462c';
         }
     }
 
@@ -791,8 +1054,72 @@ function updateBagUI() {
     if (typeof renderProducts === 'function') renderProducts();
 }
 
+window.appliedPromo = null;
+
+async function loadAvailablePromos() {
+    const chipBox = document.getElementById('bag-available-promos');
+    if (!chipBox) return;
+    try {
+        const res = await fetch('api_promo.php?action=list&active_only=1&_=' + Date.now());
+        const data = await res.json();
+        const promos = (data && data.promos) ? data.promos : [];
+        if (!promos.length) {
+            chipBox.innerHTML = '';
+            return;
+        }
+        chipBox.innerHTML = promos.slice(0, 4).map(p => {
+            const itemHint = (p.items && p.items.length)
+                ? ' — For: ' + p.items.map(i => i.title).join(', ')
+                : ' — All stall dishes';
+            return `<button type="button" onclick="applyPromoCode('${p.promo_id}')" title="${p.promo_name}${itemHint}" style="background:#f2f1ec; border:1px solid #dfddd6; color:#1e462c; font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; cursor:pointer;">${p.promo_id} (-RM ${Number(p.discount_value).toFixed(2)})</button>`;
+        }).join('');
+    } catch (e) {}
+}
+
+async function applyPromoCode(codeOverride) {
+    const input = document.getElementById('bag-promo-input');
+    const code = (codeOverride || (input ? input.value : '')).trim().toUpperCase();
+    if (!code) {
+        showToast('Enter a promo code first', null);
+        return;
+    }
+    if (input) input.value = code;
+    try {
+        const cartIds = Object.keys(bag || {});
+        const url = 'api_promo.php?action=validate&promo_id=' + encodeURIComponent(code)
+            + '&cart_item_ids=' + encodeURIComponent(JSON.stringify(cartIds));
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.success || !data.promo) {
+            showToast(data.error || 'Invalid promo code', null);
+            return;
+        }
+        window.appliedPromo = data.promo;
+        const appliedBox = document.getElementById('bag-promo-applied');
+        const appliedText = document.getElementById('bag-promo-applied-text');
+        if (appliedBox && appliedText) {
+            appliedBox.style.display = 'flex';
+            appliedText.textContent = `${data.promo.promo_id} applied (-RM ${Number(data.promo.discount_value).toFixed(2)})`;
+        }
+        updateBagUI();
+        showToast(`Promo ${data.promo.promo_id} applied (-RM ${Number(data.promo.discount_value).toFixed(2)})`, null);
+    } catch (e) {
+        showToast('Could not validate promo code', null);
+    }
+}
+
+function removePromoCode() {
+    window.appliedPromo = null;
+    const appliedBox = document.getElementById('bag-promo-applied');
+    const input = document.getElementById('bag-promo-input');
+    if (appliedBox) appliedBox.style.display = 'none';
+    if (input) input.value = '';
+    updateBagUI();
+}
+
 function openBagDrawer() {
     updateBagUI();
+    loadAvailablePromos();
     const backdrop = document.getElementById('drawer-backdrop');
     const drawer = document.getElementById('bag-drawer');
     if (backdrop) backdrop.classList.add('open');
@@ -807,20 +1134,46 @@ function closeBagDrawer() {
 }
 
 async function placeOrder() {
+    if (pruneClosedBagItems(true)) {
+        updateBagUI();
+    }
     const entries = Object.entries(bag);
     if (entries.length === 0) return;
 
     saveDeliverySpot();
 
     let subtotal = 0;
-    const items = entries.map(([id, qty]) => {
+    const items = [];
+    for (const [id, qty] of entries) {
         const meal = MEALS.find(m => m.id === id);
-        subtotal += meal.price * qty;
-        return { id, title: meal.title, stall: meal.stall, qty, price: meal.price };
-    });
+        if (!meal || isSellerClosed(meal.sellerId, meal.stall)) {
+            delete bag[id];
+            saveState();
+            updateBagUI();
+            showToast('This stall is currently closed and cannot accept orders.', null);
+            return;
+        }
+        const unitP = getBagItemUnitPrice(meal);
+        const addonsTxt = getBagItemAddonsLabel(id);
+        subtotal += unitP * qty;
+        items.push({
+            id,
+            title: meal.title,
+            stall: meal.stall,
+            sellerId: meal.sellerId || null,
+            qty,
+            price: unitP,
+            addonsNote: addonsTxt
+        });
+    }
 
-    const discount = ecoPledge ? 0.50 : 0;
-    const deliveryFee = (orderMode === 'delivery' && subtotal < 25) ? 2.00 : 0;
+    const primaryStall = (items[0] && items[0].stall) ? items[0].stall : currentCourt;
+    const ecoApplied = (orderMode === 'pickup' && ecoPledge);
+    const ecoDiscount = ecoApplied ? 0.50 : 0;
+    const promoDiscount = window.appliedPromo ? Math.min(Math.max(0, subtotal - ecoDiscount), Number(window.appliedPromo.discount_value || 0)) : 0;
+    const discount = ecoDiscount + promoDiscount;
+    const deliveryQuote = calculateDeliveryQuote(primaryStall, deliverySpot || 'Kolej Kediaman Satria');
+    const deliveryFee = (orderMode === 'delivery') ? deliveryQuote.fee : 0;
     const total = Math.max(0, subtotal - discount + deliveryFee);
 
     const pickupTimeSelect = document.getElementById('pickup-time-select');
@@ -831,7 +1184,72 @@ async function placeOrder() {
 
     const code = 'UF-' + Math.floor(100 + Math.random() * 900);
     const itemsSummary = items.map(i => `${i.qty}x ${i.title}`).join(', ');
-    const primaryStall = (items[0] && items[0].stall) ? items[0].stall : currentCourt;
+
+    // Calculate per-vendor food payouts for automatic transfer to each vendor's UniFood E-Wallet
+    const vendorMap = {};
+    items.forEach((it, index) => {
+        const sId = it.sellerId || (it.stall && it.stall.toLowerCase().includes('baek') ? 2 : 1);
+        const parsedStall = String(it.stall || '').split('·')[0].trim();
+        const sName = parsedStall || (sId === 2 ? 'AL Baek Cafe' : 'Cafe Abang Mirul');
+        if (!vendorMap[sId]) {
+            vendorMap[sId] = { seller_id: sId, stall_name: sName, amount: 0 };
+        }
+        let lineTotal = it.price * it.qty;
+        if (index === 0 && discount > 0) {
+            lineTotal = Math.max(0, lineTotal - discount);
+        }
+        vendorMap[sId].amount += lineTotal;
+    });
+    const vendorPayouts = Object.values(vendorMap);
+
+    // 1. Pay via UniFood E-Wallet & persist order in PostgreSQL (automatically transfers food money to Vendor E-Wallet)
+    try {
+        const fd = new FormData();
+        fd.append('action', 'create_order');
+        fd.append('order_code', code);
+        fd.append('order_type', orderMode);
+        fd.append('delivery_spot', deliverySpot || 'Kolej Kediaman Satria');
+        fd.append('delivery_note', deliveryNote || '');
+        fd.append('total_amount', total.toFixed(2));
+        fd.append('delivery_fee', (orderMode === 'delivery' ? deliveryFee : 0).toFixed(2));
+        fd.append('customer_name', CURRENT_USER_NAME);
+        fd.append('student_user_id', CURRENT_USER_ID);
+        fd.append('items_summary', itemsSummary);
+        fd.append('stall_name', primaryStall);
+        fd.append('vendor_payouts', JSON.stringify(vendorPayouts));
+        fd.append('order_items', JSON.stringify(items.map(it => ({
+            menu_item_id: String(it.id).replace(/^db_/, ''),
+            item_name: it.title,
+            quantity: it.qty,
+            unit_price: it.price,
+            special_notes: [it.addonsNote || '', deliveryNote || ''].filter(Boolean).join(' · ')
+        }))));
+
+        const res = await fetch('api_rider.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data && data.out_of_stock) {
+            showToast(data.error || 'One of your items is out of stock.', null);
+            alert(data.error || 'Sorry, one of the items in your bag does not have enough stock left.');
+            return;
+        }
+        if (data && data.shop_closed) {
+            showToast(data.error || 'This shop is currently closed and not accepting orders.', null);
+            alert(data.error || 'Sorry, this shop just closed and is not accepting orders right now.');
+            window.location.reload();
+            return;
+        }
+        if (data && data.insufficient_wallet) {
+            showToast('⚠️ ' + (data.error || 'Insufficient UniFood E-Wallet balance!'), 'Top Up', openEWalletModal);
+            if (typeof openEWalletModal === 'function') openEWalletModal();
+            return;
+        }
+        if (data && data.success === false) {
+            showToast(data.error || 'Could not place order. Please try again.', null);
+            return;
+        }
+    } catch (e) {
+        // Fallback if offline
+    }
 
     const newOrder = {
         code,
@@ -844,41 +1262,136 @@ async function placeOrder() {
         deliveryNote: orderMode === 'delivery' ? deliveryNote : '',
         deliveryFee,
         pickupTime: timeSlot,
-        eco: ecoPledge,
+        eco: ecoApplied,
         items,
         itemsSummary,
         total,
+        paymentMethod: 'UniFood E-Wallet',
+        dbSynced: true,
         riderState: orderMode === 'delivery' ? 'available' : null,
-        status: orderMode === 'delivery' ? 'Waiting for Campus Runner · Preparing 🛵' : 'Preparing at stall 🏃',
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        status: orderMode === 'delivery' ? 'Paid · Waiting for runner' : 'Paid · Preparing at stall',
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        createdTimestamp: Date.now()
     };
 
     orders.unshift(newOrder);
     bag = {};
+    bagAddons = {};
+    localStorage.removeItem('unifood_bag_addons_' + CURRENT_USER_ID);
+    removePromoCode();
     saveState();
     updateBagUI();
     updateBadges();
     closeBagDrawer();
-
-    // Persist order to backend database so Riders and Vendors receive it immediately
-    try {
-        const fd = new FormData();
-        fd.append('action', 'create_order');
-        fd.append('order_code', code);
-        fd.append('order_type', orderMode);
-        fd.append('delivery_spot', deliverySpot || 'Kolej Kediaman Satria');
-        fd.append('delivery_note', deliveryNote || '');
-        fd.append('total_amount', total.toFixed(2));
-        fd.append('delivery_fee', (deliveryFee > 0 ? deliveryFee : 2.00).toFixed(2));
-        fd.append('customer_name', CURRENT_USER_NAME);
-        fd.append('items_summary', itemsSummary);
-        fd.append('stall_name', primaryStall);
-        await fetch('api_rider.php', { method: 'POST', body: fd });
-    } catch (e) {
-        // Fallback already saved in localStorage
+    if (typeof refreshWalletBalance === 'function') {
+        await refreshWalletBalance();
     }
 
     window.location.href = 'orders.php';
+}
+
+async function syncMyOrdersFromServer() {
+    try {
+        const res = await fetch('api_rider.php?action=my_orders&_=' + Date.now());
+        const data = await res.json();
+        if (!data || !data.success || !Array.isArray(data.orders)) return;
+
+        const statusLabelMap = (st, mode) => {
+            const s = String(st || '').toLowerCase();
+            if (s === 'completed' || s === 'delivered') return mode === 'delivery' ? 'Delivered ✓' : 'Picked up ✓';
+            if (s === 'delivering') return 'Out for delivery';
+            if (s === 'ready') return mode === 'delivery' ? 'Ready · Waiting for runner' : 'Ready for pickup';
+            return 'Preparing at stall';
+        };
+
+        data.orders.forEach(dbOrd => {
+            const mode = (dbOrd.order_type === 'delivery') ? 'delivery' : 'pickup';
+            const mappedStatus = statusLabelMap(dbOrd.status, mode);
+            const existing = orders.find(o => o && o.code === dbOrd.order_code);
+            const parsedItems = (Array.isArray(dbOrd.items) && dbOrd.items.length > 0)
+                ? dbOrd.items.map(it => ({
+                    id: it.menu_item_id ? ('db_' + it.menu_item_id) : 'item',
+                    dbId: it.menu_item_id ? parseInt(it.menu_item_id, 10) : 0,
+                    title: it.item_name,
+                    stall: dbOrd.stall_name || 'Campus Stall',
+                    sellerId: dbOrd.seller_id ? parseInt(dbOrd.seller_id, 10) : 1,
+                    qty: parseInt(it.quantity, 10) || 1,
+                    price: parseFloat(it.unit_price) || 0
+                }))
+                : (existing ? existing.items : [{
+                    id: 'item',
+                    dbId: 0,
+                    title: dbOrd.items_summary || 'Campus Order',
+                    stall: dbOrd.stall_name || 'Campus Stall',
+                    sellerId: dbOrd.seller_id ? parseInt(dbOrd.seller_id, 10) : 1,
+                    qty: 1,
+                    price: parseFloat(dbOrd.total_amount) || 0
+                }]);
+
+            if (existing) {
+                existing.status = mappedStatus;
+                existing.dbStatus = dbOrd.status;
+                existing.rejectReason = dbOrd.reject_reason || existing.rejectReason || '';
+                existing.sellerId = dbOrd.seller_id ? parseInt(dbOrd.seller_id, 10) : existing.sellerId;
+                existing.riderId = dbOrd.rider_id ? parseInt(dbOrd.rider_id, 10) : existing.riderId;
+                existing.riderName = dbOrd.rider_name || existing.riderName || 'Campus Runner';
+                if (parsedItems.length) existing.items = parsedItems;
+            } else {
+                orders.push({
+                    code: dbOrd.order_code,
+                    userId: CURRENT_USER_ID,
+                    customerName: dbOrd.customer_name || CURRENT_USER_NAME,
+                    mode,
+                    campus: currentCampus,
+                    court: dbOrd.stall_name || 'Campus Stall',
+                    sellerId: dbOrd.seller_id ? parseInt(dbOrd.seller_id, 10) : 1,
+                    riderId: dbOrd.rider_id ? parseInt(dbOrd.rider_id, 10) : 1,
+                    riderName: dbOrd.rider_name || 'Campus Runner',
+                    deliverySpot: dbOrd.delivery_spot || '',
+                    deliveryNote: dbOrd.delivery_note || '',
+                    deliveryFee: parseFloat(dbOrd.delivery_fee) || 0,
+                    pickupTime: mode === 'delivery' ? 'Campus Delivery' : 'Self Pickup',
+                    eco: false,
+                    items: parsedItems,
+                    itemsSummary: dbOrd.items_summary || '',
+                    total: parseFloat(dbOrd.total_amount) || 0,
+                    status: mappedStatus,
+                    dbStatus: dbOrd.status,
+                    rejectReason: dbOrd.reject_reason || '',
+                    createdAt: dbOrd.created_time || ''
+                });
+            }
+        });
+        saveState();
+        updateBadges();
+        if (document.getElementById('orders-container')) renderOrders();
+    } catch (e) {}
+}
+
+function buildOrderProgressStepper(o, isDelivery, isCompleted, isCancelled) {
+    if (isCancelled) {
+        const reason = o.rejectReason ? (' — Reason: ' + String(o.rejectReason).replace(/</g, '&lt;')) : '';
+        return `<div style="background:#fef3f2; border:1px solid #f5c2c0; color:#b42318; border-radius:9px; padding:9px 12px; font-size:12px; font-weight:600; margin:10px 0 4px;">Order rejected by vendor &amp; 100% refunded to your UniFood E-Wallet${reason}</div>`;
+    }
+    const dbSt = String(o.dbStatus || '').toLowerCase();
+    let step = 2; // Paid + Preparing
+    if (isCompleted || dbSt === 'completed' || dbSt === 'delivered') step = 4;
+    else if (dbSt === 'delivering' || dbSt === 'ready' || String(o.status || '').includes('Ready') || String(o.status || '').includes('On the way')) step = 3;
+
+    const labels = isDelivery
+        ? ['Paid', 'Preparing', 'Out for Delivery', 'Delivered']
+        : ['Paid', 'Preparing', 'Ready at Counter', 'Picked Up'];
+
+    return `<div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin:12px 0 6px;">` +
+        labels.map((lbl, idx) => {
+            const num = idx + 1;
+            const done = num <= step;
+            const active = num === step && step < 4;
+            return `<div style="text-align:center;">
+                <div style="height:4px; border-radius:999px; background:${done ? '#1e462c' : '#e6dfd0'}; margin-bottom:5px; transition:background 0.25s;"></div>
+                <span style="font-size:10.5px; font-weight:${done ? '700' : '500'}; color:${active ? '#8c6a27' : (done ? '#1e462c' : '#8a8274')};">${num}. ${lbl}</span>
+            </div>`;
+        }).join('') + `</div>`;
 }
 
 function renderOrders() {
@@ -890,10 +1403,9 @@ function renderOrders() {
     if (myOrders.length === 0) {
         container.innerHTML = `
             <div class="empty-state">
-                <div style="font-size:32px;">🧾</div>
-                <h4>No orders placed yet</h4>
-                <p>No orders have been placed by <strong>${CURRENT_USER_NAME}</strong> yet. When you place a self-pickup or campus delivery order, your personal order tracker will appear here.</p>
-                <a href="index.php">Order your first meal</a>
+                <h4>No orders yet</h4>
+                <p>No orders have been placed by <strong>${CURRENT_USER_NAME}</strong> yet. Once you place a pickup or delivery order, it will show up here.</p>
+                <a href="index.php">Browse menu</a>
             </div>
         `;
         return;
@@ -901,42 +1413,72 @@ function renderOrders() {
 
     container.innerHTML = myOrders.map((o) => {
         const isDelivery = o.mode === 'delivery';
-        const isCompleted = o.status.includes('✓');
-        const badgeLabel = isDelivery ? `🛵 Delivery #${o.code}` : `🏃 Pickup Code #${o.code}`;
+        const isCancelled = String(o.dbStatus || '').toLowerCase() === 'cancelled';
+        const isCompleted = !isCancelled && (o.dbStatus === 'completed' || o.dbStatus === 'delivered' || o.status.includes('✓') || o.status.includes('Delivered') || o.status.includes('Picked up'));
+        const badgeLabel = isDelivery ? `Delivery #${o.code}` : `Pickup #${o.code}`;
         const locationInfo = isDelivery
             ? `Deliver to: <strong>${o.deliverySpot}</strong>${o.deliveryNote ? ` (${o.deliveryNote})` : ''} · ${o.campus}`
             : `Self-pickup at: <strong>${o.court}</strong> (${o.campus})`;
+
+        const primaryItem = (o.items && o.items[0]) ? o.items[0] : {};
+        const orderSellerId = o.sellerId || primaryItem.sellerId || ((o.court && o.court.toLowerCase().includes('baek')) ? 2 : 1);
+        const orderRiderId = o.riderId || 1;
+        const safeRiderName = (o.riderName || 'Campus Runner').replace(/'/g, "\\'");
+        const safeStallName = (o.court || 'Campus Stall').replace(/'/g, "\\'");
+        const firstMenuId = primaryItem.dbId || parseInt(String(primaryItem.id || '').replace(/^db_/, ''), 10) || 0;
+        const safeFirstDish = String(primaryItem.title || 'Menu Item').replace(/'/g, "\\'");
+        const stepperHtml = buildOrderProgressStepper(o, isDelivery, isCompleted, isCancelled);
 
         return `
             <div class="order-card">
                 <div class="order-card-head">
                     <div>
                         <span class="order-code-badge">${badgeLabel}</span>
-                        <span style="font-size:12px; color:#6b776d; margin-left:10px;">Ordered at ${o.createdAt} · by <strong>${o.customerName || CURRENT_USER_NAME}</strong></span>
-                        <div style="font-size:12.5px; color:#364539; margin-top:8px;">📍 ${locationInfo}</div>
+                        <span style="font-size:12px; color:#616962; margin-left:10px;">Ordered at ${o.createdAt} · ${o.customerName || CURRENT_USER_NAME}</span>
+                        <div style="font-size:12.5px; color:#3b443d; margin-top:8px;">${locationInfo}</div>
                     </div>
                     <div class="order-status-steps">
-                        <span>● ${o.status}</span>
+                        <span>● ${isCancelled ? 'Rejected & Refunded' : o.status}</span>
                     </div>
                 </div>
+                ${stepperHtml}
                 <div class="order-items-summary">
-                    ${o.items.map(item => `
-                        <div class="order-item-line">
-                            <span><strong>${item.qty}x</strong> ${item.title} <small style="color:#7b8a7d;">(${item.stall})</small></span>
-                            <span>RM ${(item.price * item.qty).toFixed(2)}</span>
+                    ${o.items.map(item => {
+                        let itemMenuId = item.dbId || parseInt(String(item.id || '').replace(/^db_/, ''), 10) || 0;
+                        if (!itemMenuId && typeof MEALS !== 'undefined') {
+                            const mMatch = MEALS.find(m => m.title && item.title && m.title.toLowerCase() === item.title.toLowerCase());
+                            if (mMatch && mMatch.dbId) itemMenuId = mMatch.dbId;
+                        }
+                        const safeDishTitle = String(item.title || 'Dish').replace(/'/g, "\\'");
+                        return `
+                        <div class="order-item-line" style="align-items:center; gap:8px;">
+                            <span><strong>${item.qty}x</strong> ${item.title} <small style="color:#616962;">(${item.stall})</small></span>
+                            <span style="display:inline-flex; align-items:center; gap:8px;">
+                                ${isCompleted ? `<button type="button" onclick="openReviewModal('menu', ${itemMenuId}, '${safeDishTitle}', '${o.code}')" style="background:#f5eedc; border:1px solid #dfd3b8; color:#8c6a27; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">Rate dish</button>` : ''}
+                                <span>RM ${(item.price * item.qty).toFixed(2)}</span>
+                            </span>
                         </div>
-                    `).join('')}
-                    ${isDelivery ? `<div class="order-item-line" style="color:#556357; font-size:12px;"><span>🛵 Campus Runner Delivery Fee</span><span>${o.deliveryFee > 0 ? 'RM ' + o.deliveryFee.toFixed(2) : 'FREE'}</span></div>` : ''}
-                    ${o.eco ? `<div class="order-item-line" style="color:#2b6a3e; font-size:12px;"><span>🌱 Eco Container / Bag Discount</span><span>-RM 0.50</span></div>` : ''}
+                        `;
+                    }).join('')}
+                    ${isDelivery ? `<div class="order-item-line" style="color:#556057; font-size:12px;"><span>Campus runner delivery fee</span><span>${o.deliveryFee > 0 ? 'RM ' + o.deliveryFee.toFixed(2) : 'Free'}</span></div>` : ''}
+                    ${o.eco ? `<div class="order-item-line" style="color:#1e462c; font-size:12px;"><span>Own container discount</span><span>-RM 0.50</span></div>` : ''}
                 </div>
                 <div class="order-card-foot">
                     <div>
-                        <span style="font-size:12px; color:#6b776d;">${isDelivery ? 'Estimated arrival' : 'Pickup window'}: <strong>${o.pickupTime}</strong></span>
-                        <div style="font-size:15px; font-weight:800; color:var(--forest); margin-top:2px;">Total Paid: RM ${o.total.toFixed(2)}</div>
+                        <span style="font-size:12px; color:#616962;">${isDelivery ? 'Estimated arrival' : 'Pickup window'}: <strong>${o.pickupTime}</strong></span>
+                        <div style="font-size:15px; font-weight:700; color:var(--forest); margin-top:2px;">Total Paid: RM ${o.total.toFixed(2)}</div>
                     </div>
-                    <div class="order-actions">
-                        ${!isCompleted ? `<button type="button" class="btn-outline" onclick="markOrderCompleted('${o.code}')">${isDelivery ? 'Mark as Delivered' : 'Mark as Picked Up'}</button>` : ''}
-                        <button type="button" class="btn-primary-sm" onclick="reorderItems('${o.code}')">Reorder ↗</button>
+                    <div class="order-actions" style="flex-wrap:wrap; align-items:center;">
+                        <button type="button" class="btn-outline" onclick="openOrderReceipt('${o.code}')">Print receipt</button>
+                        ${isDelivery ? `<button type="button" class="btn-outline" onclick="openOrderChatModal('${o.code}', '${safeRiderName}', 'student')">Chat with rider</button>` : ''}
+                        ${isCompleted ? `
+                            <button type="button" class="btn-outline" onclick="openReviewModal('menu', ${firstMenuId}, '${safeFirstDish}', '${o.code}')">Rate dish</button>
+                            <button type="button" class="btn-outline" onclick="openReviewModal('rider', ${orderRiderId}, '${safeRiderName}', '${o.code}')">Rate rider</button>
+                        ` : `
+                            <span style="font-size:11.5px; color:#7a7365; padding:0 6px;">Reviews unlock after delivery</span>
+                            <button type="button" class="btn-outline" onclick="markOrderCompleted('${o.code}')">${isDelivery ? 'Confirm delivered' : 'Confirm picked up'}</button>
+                        `}
+                        <button type="button" class="btn-primary-sm" onclick="reorderItems('${o.code}')">Reorder</button>
                     </div>
                 </div>
             </div>
@@ -944,14 +1486,29 @@ function renderOrders() {
     }).join('');
 }
 
-function markOrderCompleted(orderCode) {
+function openOrderReceipt(orderCode) {
+    if (!orderCode) return;
+    window.open('receipt.php?code=' + encodeURIComponent(orderCode), '_blank', 'noopener');
+}
+
+async function markOrderCompleted(orderCode) {
     const ord = orders.find(o => o && o.code === orderCode && String(o.userId) === CURRENT_USER_ID);
     if (!ord) return;
     const isDelivery = ord.mode === 'delivery';
     ord.status = isDelivery ? 'Delivered ✓' : 'Picked up ✓';
+    ord.dbStatus = 'completed';
     saveState();
+
+    try {
+        const fd = new FormData();
+        fd.append('action', 'customer_confirm');
+        fd.append('order_code', orderCode);
+        await fetch('api_rider.php', { method: 'POST', body: fd });
+    } catch (e) {}
+
+    await loadReviewEligibility();
     renderOrders();
-    showToast(`Order #${ord.code} completed! Enjoy your meal 🍱`, null);
+    showToast(`Order #${ord.code} delivered. You can now leave a review.`, null);
 }
 
 function reorderItems(orderCode) {
@@ -982,6 +1539,93 @@ function updateBadges() {
     }
 }
 
+/* LIVE PHOTO CONTROLLER FOR DISH MODAL */
+let livePhotoTimeout = null;
+let livePhotoLoopOn = false;
+
+function triggerLivePhotoPlay(forceReplay = true) {
+    const stage = document.getElementById('live-photo-stage');
+    if (!stage) return;
+    clearTimeout(livePhotoTimeout);
+
+    if (forceReplay) {
+        stage.classList.remove('playing');
+        // Force reflow to restart CSS keyframes cleanly
+        void stage.offsetWidth;
+    }
+    stage.classList.add('playing');
+
+    const statusEl = document.getElementById('live-photo-status');
+    if (statusEl) statusEl.textContent = livePhotoLoopOn ? 'LIVE · LOOPING' : 'LIVE';
+
+    if (!livePhotoLoopOn) {
+        livePhotoTimeout = setTimeout(() => {
+            if (!livePhotoLoopOn && stage) {
+                stage.classList.remove('playing');
+                const st = document.getElementById('live-photo-status');
+                if (st) st.textContent = 'LIVE · TAP TO PLAY';
+            }
+        }, 3250);
+    }
+}
+
+function toggleLivePhotoLoop(e) {
+    if (e) e.stopPropagation();
+    const stage = document.getElementById('live-photo-stage');
+    const btn = document.getElementById('live-loop-btn');
+    if (!stage) return;
+    livePhotoLoopOn = !livePhotoLoopOn;
+    stage.classList.toggle('looping', livePhotoLoopOn);
+    if (btn) {
+        btn.classList.toggle('active', livePhotoLoopOn);
+        btn.textContent = livePhotoLoopOn ? 'Loop: On' : 'Loop: Off';
+    }
+    triggerLivePhotoPlay(true);
+}
+
+function toggleLivePhotoExpand(e) {
+    if (e) e.stopPropagation();
+    const stage = document.getElementById('live-photo-stage');
+    const btn = document.getElementById('live-expand-btn');
+    if (!stage) return;
+    const isExp = stage.classList.toggle('expanded');
+    if (btn) btn.textContent = isExp ? '✕ Close full' : '⤢ Fullscreen';
+    triggerLivePhotoPlay(true);
+}
+
+function bindLivePhotoTilt() {
+    const stage = document.getElementById('live-photo-stage');
+    const tilt = document.getElementById('live-photo-tilt');
+    if (!stage || !tilt) return;
+
+    const handleMove = (clientX, clientY) => {
+        const rect = stage.getBoundingClientRect();
+        const x = (clientX - rect.left) / rect.width;
+        const y = (clientY - rect.top) / rect.height;
+        const rotY = (x - 0.5) * 9;
+        const rotX = (0.5 - y) * 8;
+        tilt.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.02)`;
+        stage.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+        stage.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+    };
+
+    stage.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    stage.addEventListener('mouseleave', () => {
+        tilt.style.transform = 'rotateX(0deg) rotateY(0deg) scale(1)';
+    });
+    stage.addEventListener('mousedown', () => triggerLivePhotoPlay(true));
+    stage.addEventListener('touchstart', (e) => {
+        triggerLivePhotoPlay(true);
+        if (e.touches && e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    stage.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches[0]) handleMove(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    stage.addEventListener('touchend', () => {
+        tilt.style.transform = 'rotateX(0deg) rotateY(0deg) scale(1)';
+    });
+}
+
 /* MODALS */
 function openMealModal(mealId) {
     const meal = MEALS.find(m => m.id === mealId);
@@ -990,23 +1634,151 @@ function openMealModal(mealId) {
     const content = document.getElementById('info-modal-content');
     if (!modal || !content) return;
 
+    livePhotoLoopOn = false;
+    clearTimeout(livePhotoTimeout);
+
+    const isHotDish = ['local', 'western', 'healthy'].includes(String(meal.category || '').toLowerCase());
+    const liveFxHtml = isHotDish
+        ? `<div class="live-fx-layer"><span class="steam-wisp s1"></span><span class="steam-wisp s2"></span><span class="steam-wisp s3"></span></div>`
+        : `<div class="live-fx-layer"><span class="sparkle-dot k1"></span><span class="sparkle-dot k2"></span><span class="sparkle-dot k3"></span><span class="sparkle-dot k4"></span></div>`;
+
+    const modalStageHtml = meal.imageUrl
+        ? `
+            <div class="live-photo-stage" id="live-photo-stage" title="Tap to replay live photo">
+                <div class="live-photo-tilt" id="live-photo-tilt">
+                    <img src="${meal.imageUrl}" alt="${meal.title}" class="live-photo-img" draggable="false">
+                </div>
+                <div class="live-photo-sheen"></div>
+                <div class="live-photo-sweep"></div>
+                ${liveFxHtml}
+            </div>
+        `
+        : `
+            <div style="background:#f5f4ef; border-radius:12px; height:190px; display:flex; align-items:center; justify-content:center; margin-bottom:16px; overflow:hidden;">
+                ${meal.svg}
+            </div>
+        `;
+    const menuDbId = meal.dbId || parseInt(String(meal.id).replace(/^db_/, ''), 10) || 0;
+    const safeMenuTitle = String(meal.title || '').replace(/'/g, "\\'");
+    window.ACTIVE_MEAL_MODAL_DB_ID = menuDbId;
+
+    const addonsList = Array.isArray(meal.addons) ? meal.addons : [];
+    const addonsSectionHtml = addonsList.length
+        ? `
+            <div style="background:#f8f5ee; border:1px solid #e4dccb; border-radius:10px; padding:12px; margin:12px 0;">
+                <div style="font-size:12px; font-weight:700; color:var(--forest); margin-bottom:8px;">Customize / Add-Ons (Optional)</div>
+                <div style="display:flex; flex-direction:column; gap:6px;">
+                    ${addonsList.map((ad, idx) => `
+                        <label style="display:flex; align-items:center; justify-content:space-between; font-size:12.5px; color:#2b312d; cursor:pointer;">
+                            <span style="display:inline-flex; align-items:center; gap:7px;">
+                                <input type="checkbox" class="meal-addon-cb" data-name="${String(ad.name).replace(/"/g, '&quot;')}" data-price="${Number(ad.price || 0)}" onchange="updateMealModalAddonPrice(${Number(meal.price || 0)})" style="width:15px; height:15px; accent-color:#1e462c;">
+                                ${String(ad.name).replace(/</g, '&lt;')}
+                            </span>
+                            <strong style="font-size:12px; color:#8c6a27;">${Number(ad.price) > 0 ? ('+RM ' + Number(ad.price).toFixed(2)) : 'Free'}</strong>
+                        </label>
+                    `).join('')}
+                </div>
+            </div>
+        `
+        : '';
+
+    const busyBannerHtml = (meal.prepOffset && meal.prepOffset > 0)
+        ? `<span style="display:inline-block; background:#fff3cd; color:#92400e; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:6px;">Kitchen Busy +${meal.prepOffset}m</span>`
+        : '';
+
     content.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:14px;">
             <span class="order-code-badge">${meal.badge}</span>
             <button type="button" class="close-drawer-btn" onclick="closeInfoModal()">✕</button>
         </div>
-        <div style="background:#f4f7f0; border-radius:16px; height:140px; display:flex; align-items:center; justify-content:center; margin-bottom:16px;">
-            ${meal.svg}
-        </div>
+        ${modalStageHtml}
         <h3>${meal.title}</h3>
-        <p style="margin-bottom:8px;"><strong>${meal.stall}</strong> · ★ ${meal.rating.toFixed(1)} · 🏃 ${meal.prepMins}m pickup / 🛵 ${meal.prepMins + 10}m delivery</p>
+        <p style="margin-bottom:8px;"><strong>${meal.stall}</strong> · ★ <span id="meal-modal-avg">${meal.rating.toFixed(1)}</span> · ${meal.prepMins}m pickup / ${meal.prepMins + 10}m delivery${busyBannerHtml}</p>
         <p>${meal.desc}</p>
-        <div style="display:flex; align-items:center; justify-content:space-between; padding-top:14px; border-top:1px solid #e5e9e2;">
-            <div style="font-size:20px; font-weight:800; color:var(--forest);">RM ${meal.price.toFixed(2)}</div>
-            <button type="button" class="banner-cta" onclick="addToBag('${meal.id}'); closeInfoModal();">Add to bag · RM ${meal.price.toFixed(2)} ↗</button>
+        ${addonsSectionHtml}
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 0; border-top:1px solid #e4dccb; border-bottom:1px solid #e4dccb; margin-bottom:14px;">
+            <div id="meal-modal-live-price" style="font-size:19px; font-weight:700; color:var(--forest);">RM ${meal.price.toFixed(2)}</div>
+            <div style="display:flex; gap:8px; align-items:center;">
+                ${canReviewMenu(menuDbId)
+                    ? `<button type="button" class="btn-outline" onclick="openReviewModal('menu', ${menuDbId}, '${safeMenuTitle}', '')">Write a review</button>`
+                    : `<span style="font-size:11.5px; color:#7a7365;">Order &amp; receive to review</span>`
+                }
+                <button type="button" class="banner-cta" onclick="addMealFromModal('${meal.id}')">Add to bag</button>
+            </div>
+        </div>
+        <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <strong style="font-size:13px; color:var(--forest);">Menu reviews <span id="meal-modal-rev-count" style="color:#686256; font-weight:500;"></span></strong>
+            </div>
+            <div id="meal-modal-reviews-list" style="max-height:170px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
+                <div style="font-size:12px; color:#686256;">Loading reviews...</div>
+            </div>
         </div>
     `;
     modal.classList.add('open');
+    if (meal.imageUrl) {
+        bindLivePhotoTilt();
+        setTimeout(() => triggerLivePhotoPlay(true), 60);
+    }
+    if (menuDbId > 0) loadMealModalReviews(menuDbId);
+}
+
+function updateMealModalAddonPrice(basePrice) {
+    let extra = 0;
+    document.querySelectorAll('.meal-addon-cb:checked').forEach(cb => {
+        extra += parseFloat(cb.dataset.price || '0') || 0;
+    });
+    const el = document.getElementById('meal-modal-live-price');
+    if (el) el.textContent = 'RM ' + (basePrice + extra).toFixed(2);
+}
+
+function addMealFromModal(mealId) {
+    const selected = [];
+    document.querySelectorAll('.meal-addon-cb:checked').forEach(cb => {
+        selected.push({ name: cb.dataset.name || '', price: parseFloat(cb.dataset.price || '0') || 0 });
+    });
+    addToBag(mealId, null, selected);
+    closeInfoModal();
+}
+
+async function loadMealModalReviews(menuDbId) {
+    const box = document.getElementById('meal-modal-reviews-list');
+    const cntEl = document.getElementById('meal-modal-rev-count');
+    const avgEl = document.getElementById('meal-modal-avg');
+    if (!box) return;
+    try {
+        const res = await fetch('api_review.php?action=list&target_type=menu&target_id=' + encodeURIComponent(menuDbId) + '&_=' + Date.now());
+        const data = await res.json();
+        const list = (data && data.reviews) ? data.reviews : [];
+        if (cntEl) cntEl.textContent = '(' + list.length + ')';
+        if (avgEl && list.length > 0 && data.average_rating) avgEl.textContent = Number(data.average_rating).toFixed(1);
+        if (!list.length) {
+            box.innerHTML = '<div style="font-size:12px; color:#686256; padding:10px; background:#f5f1e8; border-radius:8px;">No reviews for this dish yet. Be the first to review it!</div>';
+            return;
+        }
+        box.innerHTML = list.map(r => {
+            const stars = '★'.repeat(Number(r.rating)) + '☆'.repeat(Math.max(0, 5 - Number(r.rating)));
+            const safeComment = String(r.comment || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const safeName = String(r.reviewer_name || 'Customer').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const safeReply = String(r.vendor_reply || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const replyHtml = safeReply
+                ? `<div style="margin-top:6px; background:#edf5ef; border-left:3px solid #1e462c; border-radius:6px; padding:6px 9px; font-size:11.5px; color:#1e462c;"><strong>Stall Reply:</strong> ${safeReply}</div>`
+                : '';
+            return `
+                <div style="background:#f8f5ee; border:1px solid #e4dccb; border-radius:9px; padding:10px 12px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                        <strong style="font-size:12.5px; color:#181b18;">${safeName}</strong>
+                        <span style="color:#c68a1a; font-size:12px; letter-spacing:1px;">${stars}</span>
+                    </div>
+                    ${safeComment ? `<div style="font-size:12px; color:#4b483f; line-height:1.45;">${safeComment}</div>` : ''}
+                    ${replyHtml}
+                    <div style="font-size:10.5px; color:#847d70; margin-top:4px;">${r.created_fmt || ''}</div>
+                </div>
+            `;
+        }).join('');
+    } catch (e) {
+        box.innerHTML = '<div style="font-size:12px; color:#686256;">Could not load reviews.</div>';
+    }
 }
 
 function openHelpModal() {
@@ -1016,24 +1788,24 @@ function openHelpModal() {
 
     content.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <h3>How UniFood Campus Works</h3>
+            <h3>How UniFood works</h3>
             <button type="button" class="close-drawer-btn" onclick="closeInfoModal()">✕</button>
         </div>
-        <p>Built for busy students and lecturers—choose between fast self-pickup or campus runner delivery.</p>
+        <p>Order meals from UTeM campus cafeterias for self-pickup or student runner delivery.</p>
         <div class="faq-step">
-            <strong>🏃 Option 1: Self Pickup (FREE)</strong>
-            Order ahead between classes and pick up straight from the stall counter using your #UF code without queuing.
+            <strong>1. Self-pickup (Free)</strong>
+            Order ahead between classes and collect directly at the stall counter using your #UF order code.
         </div>
         <div class="faq-step">
-            <strong>🛵 Option 2: Campus Runner Delivery (+RM 2.00)</strong>
-            Have a student runner deliver your meal to your hostel lobby, library entrance, or faculty foyer (FREE on orders RM 25+).
+            <strong>2. Campus runner delivery (From RM 2.00)</strong>
+            A student runner picks up your order and delivers it to your residential college or faculty. Fees scale by distance from the stall.
         </div>
         <div class="faq-step">
-            <strong>🌱 Bring Your Own Container (Save RM 0.50)</strong>
-            Tap the green eco card in the sidebar to pledge a reusable container or bag and get RM 0.50 off automatically.
+            <strong>3. Bring your own container (-RM 0.50 · Pickup only)</strong>
+            Turn on the container option in the sidebar or bag drawer during self-pickup to get RM 0.50 off your order.
         </div>
         <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-            <button type="button" class="banner-cta" onclick="closeInfoModal()">Got it, let's eat ✦</button>
+            <button type="button" class="banner-cta" onclick="closeInfoModal()">Close</button>
         </div>
     `;
     modal.classList.add('open');
@@ -1183,6 +1955,36 @@ const UTEM_CAFES = {
         satQuery: 'Fakulti Kejuruteraan Elektrik UTeM Melaka',
         stalls: ['Engineer Bite Station', 'Selera Pantai Timur', 'Nasi Kerabu Daging Bakar', 'Waffle & Smoothies'],
         signature: 'Nasi Kerabu Golok Daging Bakar & Ais Lemon Tea'
+    },
+    'zus': {
+        id: 'zus',
+        name: 'ZUS Coffee Durian Tunggal',
+        courtName: 'ZUS Coffee Durian Tunggal',
+        location: 'Pekan Durian Tunggal · Near UTeM Main Gate',
+        hours: '8:00 AM – 10:00 PM',
+        walk: '5 mins ride from UTeM Main Gate',
+        stallsCount: 'Specialty Coffee & Pastries',
+        delivery: 'Distance-based Runner Delivery',
+        status: 'OPEN NOW · DURIAN TUNGGAL',
+        category: 'study',
+        satQuery: 'ZUS Coffee Durian Tunggal Melaka',
+        stalls: ['ZUS Espresso Bar', 'Non-Coffee & Matcha', 'Fresh Pastries & Bakes'],
+        signature: 'Iced Spanish Latté, CEO Latté & Butter Croissant'
+    },
+    'mcd': {
+        id: 'mcd',
+        name: "McDonald's Taman Buaya DT",
+        courtName: "McDonald's Taman Buaya DT",
+        location: 'Taman Buaya, Ayer Keroh · Drive-Thru',
+        hours: '24 Hours (Drive-Thru & Delivery)',
+        walk: '10 mins ride from UTeM Kampus Induk',
+        stallsCount: 'Burgers, Ayam Goreng & Desserts',
+        delivery: 'Distance-based Runner Delivery',
+        status: 'OPEN 24 HOURS · AYER KEROH DT',
+        category: 'academic',
+        satQuery: "McDonald's Taman Buaya DT Ayer Keroh Melaka",
+        stalls: ['Burgers & Classics', 'Ayam Goreng McD', 'Local Favs (Nasi Lemak & Bubur)', 'McCafe & Desserts'],
+        signature: 'Spicy Chicken McDeluxe, Ayam Goreng McD & Oreo McFlurry'
     }
 };
 
@@ -1201,7 +2003,7 @@ function selectMapCafe(cafeKey) {
     // 2. Highlight quick selector pill
     document.querySelectorAll('.cafe-quick-pill').forEach(pill => pill.classList.remove('active'));
     const allPills = document.querySelectorAll('.cafe-quick-pill');
-    const keyIndexMap = { 'kdk': 0, 'satria': 1, 'lestari': 2, 'aljazari': 3, 'library': 4, 'hepa': 5, 'fke': 6 };
+    const keyIndexMap = { 'kdk': 0, 'satria': 1, 'lestari': 2, 'aljazari': 3, 'library': 4, 'hepa': 5, 'fke': 6, 'zus': 7, 'mcd': 8 };
     if (allPills[keyIndexMap[cafeKey]]) {
         allPills[keyIndexMap[cafeKey]].classList.add('active');
     }
@@ -1228,7 +2030,7 @@ function selectMapCafe(cafeKey) {
     const dishEl = document.getElementById('map-cafe-dish-name');
 
     if (titleEl) titleEl.textContent = cafe.name;
-    if (locEl) locEl.innerHTML = `<span>📍</span> ${cafe.location}`;
+    if (locEl) locEl.textContent = cafe.location;
     if (hoursEl) hoursEl.textContent = cafe.hours;
     if (walkEl) walkEl.textContent = cafe.walk;
     if (stallsCountEl) stallsCountEl.textContent = cafe.stallsCount;
@@ -1294,7 +2096,11 @@ function confirmMapCafeCourt() {
     saveState();
     updateLocationHeader();
 
-    showToast(`📍 Active Court: ${cafe.courtName}`, null);
+    if (activeSelectedMapCafe === 'zus') {
+        selectStallFilter('ZUS Coffee Durian Tunggal');
+    }
+
+    showToast(`Active cafe set to ${cafe.courtName}`, null);
     scrollToMenu();
 }
 
@@ -1303,6 +2109,33 @@ function scrollToMenu() {
     if (menuEl) {
         menuEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+}
+
+function renderTrendingPicks() {
+    const strip = document.getElementById('trending-picks-grid');
+    if (!strip || !Array.isArray(MEALS) || !MEALS.length) return;
+    const picks = [...MEALS]
+        .filter(m => m.available !== false && m.imageUrl)
+        .sort((a, b) => (b.rating - a.rating) || ((b.reviewCount || 0) - (a.reviewCount || 0)))
+        .slice(0, 4);
+    if (!picks.length) {
+        const sec = document.getElementById('trending-picks-section');
+        if (sec) sec.style.display = 'none';
+        return;
+    }
+    strip.innerHTML = picks.map(m => `
+        <div onclick="openMealModal('${m.id}')" style="background:#fffdf9; border:1px solid #e4dccb; border-radius:12px; padding:10px; display:flex; align-items:center; gap:11px; cursor:pointer; transition:border-color 0.15s, transform 0.15s;" onmouseover="this.style.borderColor='#c6a052'; this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='#e4dccb'; this.style.transform='none'">
+            <img src="${m.imageUrl}" alt="${m.title}" style="width:54px; height:54px; border-radius:10px; object-fit:cover; flex-shrink:0; border:1px solid #ece4d3;">
+            <div style="min-width:0; flex:1;">
+                <div style="font-size:12.5px; font-weight:700; color:#181b18; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.title}</div>
+                <div style="font-size:11px; color:#7a7365; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${String(m.stall || '').split('·')[0].trim()} · ★ ${m.rating.toFixed(1)}</div>
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-top:4px;">
+                    <strong style="font-size:13px; color:#1e462c;">RM ${m.price.toFixed(2)}</strong>
+                    <button type="button" onclick="addToBag('${m.id}', event)" style="background:#1e462c; color:#f4dfab; border:none; border-radius:6px; padding:3px 9px; font-size:11px; font-weight:600; cursor:pointer;">+ Add</button>
+                </div>
+            </div>
+        </div>
+    `).join('');
 }
 
 // Initial Run on load
@@ -1323,12 +2156,20 @@ document.addEventListener('DOMContentLoaded', () => {
     updateBadges();
 
     if (document.getElementById('products-grid')) {
+        renderTrendingPicks();
         renderProducts();
     }
     if (document.getElementById('orders-container')) {
         renderOrders();
+        syncMyOrdersFromServer();
+        // Live 10-second status polling so students watch progress update without refreshing
+        setInterval(() => {
+            syncMyOrdersFromServer();
+            loadReviewEligibility();
+        }, 10000);
     }
     if (document.getElementById('favorites-grid')) {
         renderFavorites();
     }
+    loadReviewEligibility();
 });

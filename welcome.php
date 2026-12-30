@@ -1,10 +1,6 @@
 <?php
-session_start();
-
-if (!isset($_SESSION['user_id'])) {
-    header('Location: login.php');
-    exit;
-}
+require_once __DIR__ . '/auth_guard.php';
+unifood_require_login();
 
 $fullName = $_SESSION['full_name'] ?? 'Campus student';
 $firstName = trim(explode(' ', $fullName)[0]);
@@ -524,12 +520,15 @@ $firstName = trim(explode(' ', $fullName)[0]);
         $userRole = strtolower($_SESSION['role'] ?? '');
         $destUrl = 'index.php';
         $welcomeMsg = 'Preparing your campus cravings...';
-        if ($userRole === 'seller' || $userRole === 'vendor') {
+        if ($userRole === 'admin' || $userRole === 'superadmin') {
+            $destUrl = 'admin.php';
+            $welcomeMsg = 'Opening UniFood Admin Dashboard...';
+        } elseif ($userRole === 'seller' || $userRole === 'vendor') {
             $destUrl = 'vendor.php';
             $welcomeMsg = 'Opening your Vendor Kitchen Portal...';
         } elseif ($userRole === 'rider' || $userRole === 'runner') {
             $destUrl = 'rider.php';
-            $welcomeMsg = 'Connecting to Campus Runner Deliveries 🛵...';
+            $welcomeMsg = 'Connecting to Campus Runner Deliveries...';
         }
         ?>
         <div class="welcome-pill-bar">
@@ -549,5 +548,6 @@ $firstName = trim(explode(' ', $fullName)[0]);
             window.location.href = TARGET_URL;
         }, 3000);
     </script>
+    <script src="i18n.js"></script>
 </body>
 </html>

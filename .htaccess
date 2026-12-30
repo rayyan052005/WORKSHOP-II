@@ -1,0 +1,10 @@
+Options -Indexes
+
+# Block direct HTTP access to internal config, guard, sync, deploy, SQL, and hidden files
+<FilesMatch "^(\.|auth_guard\.php|commission_helper\.php|db_nodes_config(\.local)?\.php|mail_config(\.local)?\.php|db_sync\.php|Dockerfile|docker-entrypoint\.sh|render\.yaml)">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "\.(sql|drawio|xml|md|env|log|bak|ini|sh|yaml|yml)$">
+    Require all denied
+</FilesMatch>
