@@ -2206,5 +2206,63 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('favorites-grid')) {
         renderFavorites();
     }
+    initCampusMapNavHighlight();
     loadReviewEligibility();
 });
+
+function initCampusMapNavHighlight() {
+    const browseNav = document.getElementById('nav-browse-food');
+    const mapNav = document.getElementById('nav-campus-map');
+    const mapSection = document.getElementById('campus-map-section');
+    if (!browseNav || !mapNav || !mapSection) return;
+
+    const setMapActive = (isMap) => {
+        if (isMap) {
+            browseNav.classList.remove('active');
+            mapNav.classList.add('active');
+        } else {
+            mapNav.classList.remove('active');
+            browseNav.classList.add('active');
+        }
+    };
+
+    const syncFromHash = () => {
+        setMapActive(window.location.hash === '#campus-map-section');
+    };
+
+    // Initial highlight if user arrived via index.php#campus-map-section
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+
+    mapNav.addEventListener('click', (e) => {
+        e.preventDefault();
+        setMapActive(true);
+        if (window.location.hash !== '#campus-map-section') {
+            history.pushState(null, '', '#campus-map-section');
+        }
+        mapSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    browseNav.addEventListener('click', (e) => {
+        e.preventDefault();
+        setMapActive(false);
+        if (window.location.hash) {
+            history.pushState(null, '', 'index.php');
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // Also keep sidebar highlight synced when scrolling to/from Campus Map
+    if ('IntersectionObserver' in window) {
+        const obs = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting && entry.intersectionRatio >= 0.35) {
+                    setMapActive(true);
+                } else if (!entry.isIntersecting && window.scrollY < mapSection.offsetTop - 120) {
+                    setMapActive(false);
+                }
+            });
+        }, { threshold: [0, 0.35] });
+        obs.observe(mapSection);
+    }
+}
