@@ -1072,8 +1072,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <span>Ready between classes</span>
                 </div>
                 <div class="feature-stat">
-                    <strong>RM 2 Delivery</strong>
-                    <span>By UTeM student runners</span>
+                    <strong>From RM 2.00</strong>
+                    <span>Distance-based UTeM delivery</span>
                 </div>
             </div>
         </section>
