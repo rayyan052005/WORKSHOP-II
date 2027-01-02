@@ -778,14 +778,145 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             content: "";
             position: absolute;
             inset: 14px;
-            border: 1px solid rgba(198, 160, 82, 0.2);
+            border: 1px solid rgba(198, 160, 82, 0.28);
             border-radius: 12px;
             pointer-events: none;
+            z-index: 2;
+        }
+
+        /* Shuffled UTeM Live Photos Background */
+        .story-live-bg {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+        .story-live-slide {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            transition: opacity 1.3s ease;
+            will-change: opacity, transform;
+        }
+        .story-live-slide.is-visible {
+            opacity: 1;
+        }
+        .story-live-slide img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
+            display: block;
+            transform: scale(1.04);
+            filter: saturate(1.05) contrast(1.04);
+            will-change: transform;
+        }
+        .story-live-slide.motion-a img { animation: utemLiveA 7.5s ease-in-out forwards; }
+        .story-live-slide.motion-b img { animation: utemLiveB 7.5s ease-in-out forwards; }
+        .story-live-slide.motion-c img { animation: utemLiveC 7.5s ease-in-out forwards; }
+        .story-live-slide.motion-d img { animation: utemLiveD 7.5s ease-in-out forwards; }
+
+        @keyframes utemLiveA {
+            0%   { transform: scale(1.03) translate3d(0%, 0%, 0); }
+            100% { transform: scale(1.13) translate3d(-2.2%, -1.4%, 0); }
+        }
+        @keyframes utemLiveB {
+            0%   { transform: scale(1.12) translate3d(-1.8%, 0.8%, 0); }
+            100% { transform: scale(1.04) translate3d(1.8%, -1.2%, 0); }
+        }
+        @keyframes utemLiveC {
+            0%   { transform: scale(1.04) translate3d(1.6%, -0.8%, 0); }
+            100% { transform: scale(1.14) translate3d(-1.4%, 1.2%, 0); }
+        }
+        @keyframes utemLiveD {
+            0%   { transform: scale(1.11) translate3d(0%, 1.4%, 0); }
+            100% { transform: scale(1.03) translate3d(-1.6%, -1.0%, 0); }
+        }
+
+        .story-live-scrim {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background:
+                radial-gradient(circle at 22% 20%, rgba(17, 42, 26, 0.34) 0%, rgba(17, 42, 26, 0.62) 60%, rgba(11, 29, 18, 0.86) 100%),
+                linear-gradient(180deg, rgba(17, 42, 26, 0.64) 0%, rgba(24, 58, 36, 0.44) 44%, rgba(15, 38, 24, 0.86) 100%);
+        }
+
+        .story-photo-bar {
+            position: relative;
+            z-index: 3;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .story-photo-caption {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(17, 42, 26, 0.52);
+            border: 1px solid rgba(198, 160, 82, 0.34);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            font-size: 11.5px;
+            font-weight: 500;
+            color: rgba(251, 248, 240, 0.92);
+            letter-spacing: 0.01em;
+            transition: opacity 0.3s ease;
+        }
+        .story-photo-controls {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .story-photo-dots {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .story-photo-dot {
+            width: 6px;
+            height: 6px;
+            padding: 0;
+            border: none;
+            border-radius: 999px;
+            background: rgba(251, 248, 240, 0.36);
+            cursor: pointer;
+            transition: width 0.28s ease, background 0.28s ease;
+        }
+        .story-photo-dot.active {
+            width: 20px;
+            background: #e7cb88;
+        }
+        .story-shuffle-btn {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 1px solid rgba(198, 160, 82, 0.38);
+            background: rgba(17, 42, 26, 0.52);
+            color: #f4dfab;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+        }
+        .story-shuffle-btn:hover {
+            background: rgba(45, 102, 65, 0.78);
+            border-color: rgba(231, 203, 136, 0.7);
+            transform: scale(1.06);
         }
 
         .brand {
             position: relative;
-            z-index: 2;
+            z-index: 3;
             display: inline-flex;
             align-items: center;
             gap: 11px;
@@ -809,18 +940,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         .story-copy {
             position: relative;
-            z-index: 2;
+            z-index: 3;
             margin: auto 0;
             padding: 36px 0 28px;
             max-width: 470px;
         }
         .story-eyebrow {
             margin: 0 0 14px;
-            color: #dfc07a;
+            color: #e7cb88;
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.2em;
             text-transform: uppercase;
+            text-shadow: 0 1px 10px rgba(8, 22, 13, 0.5);
         }
         .story-copy h1 {
             margin: 0 0 20px;
@@ -830,6 +962,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             line-height: 1.14;
             letter-spacing: -1px;
             color: #fbf8f0;
+            text-shadow: 0 2px 18px rgba(8, 22, 13, 0.45);
         }
         .story-copy h1 .highlight {
             display: block;
@@ -840,13 +973,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             margin: 0;
             font-size: 14.5px;
             line-height: 1.7;
-            color: rgba(246, 241, 230, 0.76);
+            color: rgba(251, 248, 240, 0.88);
+            text-shadow: 0 1px 10px rgba(8, 22, 13, 0.45);
             max-width: 410px;
         }
 
         .feature-box {
             position: relative;
-            z-index: 2;
+            z-index: 3;
             border-top: 1px solid rgba(198, 160, 82, 0.25);
             padding-top: 22px;
             display: grid;
@@ -1040,6 +1174,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <main class="page-wrap">
         <!-- Left Panel -->
         <section class="story-panel">
+            <!-- Shuffled UTeM Live Photos Background -->
+            <div class="story-live-bg" id="utem-live-bg" aria-hidden="true"></div>
+            <div class="story-live-scrim" aria-hidden="true"></div>
+
             <a class="brand" href="#">
                 <span class="brand-mark" aria-hidden="true">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1062,7 +1200,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <p>Browse verified cafes across Kampus Induk, pay with your campus E-Wallet, and choose self-pickup or student runner delivery.</p>
             </div>
 
-            <div class="feature-box">
+            <div>
+                <div class="story-photo-bar">
+                    <div class="story-photo-caption">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#e7cb88" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                            <circle cx="12" cy="10" r="3"></circle>
+                        </svg>
+                        <span id="utem-photo-label">Canselori · Kampus Induk UTeM</span>
+                    </div>
+                    <div class="story-photo-controls">
+                        <div class="story-photo-dots" id="utem-photo-dots"></div>
+                        <button type="button" class="story-shuffle-btn" id="utem-shuffle-btn" title="Shuffle UTeM photo" aria-label="Shuffle UTeM photo">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="16 3 21 3 21 8"></polyline>
+                                <line x1="4" y1="20" x2="21" y2="3"></line>
+                                <polyline points="21 16 21 21 16 21"></polyline>
+                                <line x1="15" y1="15" x2="21" y2="21"></line>
+                                <line x1="4" y1="4" x2="9" y2="9"></line>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="feature-box">
                 <div class="feature-stat">
                     <strong>7 Campus Cafes</strong>
                     <span>KDK, Satria, Lestari &amp; more</span>
@@ -1074,6 +1235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="feature-stat">
                     <strong>From RM 2.00</strong>
                     <span>Distance-based UTeM delivery</span>
+                </div>
                 </div>
             </div>
         </section>
@@ -1481,7 +1643,121 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         document.addEventListener('DOMContentLoaded', () => {
             selectRegisterRole(document.getElementById('reg-role-input').value || 'student');
+            initUtemLivePhotos();
         });
+
+        function initUtemLivePhotos() {
+            const bg = document.getElementById('utem-live-bg');
+            const labelEl = document.getElementById('utem-photo-label');
+            const dotsEl = document.getElementById('utem-photo-dots');
+            const shuffleBtn = document.getElementById('utem-shuffle-btn');
+            if (!bg) return;
+
+            const basePhotos = [
+                { src: 'uploads/utem_campus_main.jpg',   label: 'Canselori · Kampus Induk UTeM' },
+                { src: 'uploads/utem_campus_mosque.jpg', label: 'Masjid Sayyidina Abu Bakar · UTeM' },
+                { src: 'uploads/utem_campus_city.jpg',   label: 'Kampus Bandar UTeM · Melaka' },
+                { src: 'uploads/utem_campus_tech.jpg',   label: 'Kampus Teknologi UTeM · Ayer Keroh' },
+                { src: 'uploads/utem_campus_bus.jpg',    label: 'UTeM Campus Shuttle · Durian Tunggal' }
+            ];
+            const motionClasses = ['motion-a', 'motion-b', 'motion-c', 'motion-d'];
+
+            function shuffleArray(list, avoidFirstSrc) {
+                const arr = list.slice();
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    const tmp = arr[i];
+                    arr[i] = arr[j];
+                    arr[j] = tmp;
+                }
+                if (avoidFirstSrc && arr.length > 1 && arr[0].src === avoidFirstSrc) {
+                    const swapIdx = 1 + Math.floor(Math.random() * (arr.length - 1));
+                    const tmp = arr[0];
+                    arr[0] = arr[swapIdx];
+                    arr[swapIdx] = tmp;
+                }
+                return arr;
+            }
+
+            let playlist = shuffleArray(basePhotos, null);
+            let currentIdx = 0;
+            let timerId = null;
+
+            // Render slide layers once in DOM
+            const slideMap = new Map();
+            basePhotos.forEach((p) => {
+                const div = document.createElement('div');
+                div.className = 'story-live-slide';
+                const img = document.createElement('img');
+                img.src = p.src;
+                img.alt = p.label;
+                div.appendChild(img);
+                bg.appendChild(div);
+                slideMap.set(p.src, div);
+            });
+
+            function renderDots() {
+                if (!dotsEl) return;
+                dotsEl.innerHTML = '';
+                playlist.forEach((item, idx) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'story-photo-dot' + (idx === currentIdx ? ' active' : '');
+                    b.setAttribute('aria-label', item.label);
+                    b.onclick = () => {
+                        currentIdx = idx;
+                        showSlide(playlist[currentIdx]);
+                        restartTimer();
+                    };
+                    dotsEl.appendChild(b);
+                });
+            }
+
+            function showSlide(photo) {
+                const motion = motionClasses[Math.floor(Math.random() * motionClasses.length)];
+                slideMap.forEach((el, src) => {
+                    if (src === photo.src) {
+                        el.classList.remove('motion-a', 'motion-b', 'motion-c', 'motion-d');
+                        void el.offsetWidth; // restart smooth Ken Burns live animation cleanly
+                        el.classList.add('is-visible', motion);
+                    } else {
+                        el.classList.remove('is-visible');
+                    }
+                });
+                if (labelEl) {
+                    labelEl.textContent = photo.label;
+                }
+                renderDots();
+            }
+
+            function nextSlide() {
+                currentIdx += 1;
+                if (currentIdx >= playlist.length) {
+                    const lastSrc = playlist[playlist.length - 1].src;
+                    playlist = shuffleArray(basePhotos, lastSrc);
+                    currentIdx = 0;
+                }
+                showSlide(playlist[currentIdx]);
+            }
+
+            function restartTimer() {
+                if (timerId) clearInterval(timerId);
+                timerId = setInterval(nextSlide, 5500);
+            }
+
+            if (shuffleBtn) {
+                shuffleBtn.addEventListener('click', () => {
+                    const currentSrc = playlist[currentIdx] ? playlist[currentIdx].src : null;
+                    playlist = shuffleArray(basePhotos, currentSrc);
+                    currentIdx = 0;
+                    showSlide(playlist[currentIdx]);
+                    restartTimer();
+                });
+            }
+
+            showSlide(playlist[0]);
+            restartTimer();
+        }
 
         function toggleEmailPreview() {
             const box = document.getElementById('local-email-preview');
