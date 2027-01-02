@@ -5,5 +5,6 @@ laravel-app/
 *.tmp
 mail_config.local.php
 db_nodes_config.local.php
+stripe_config.local.php
 .env
 node_modules/

@@ -1,0 +1,132 @@
+<?php
+if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+/**
+ * UniFood Stripe Malaysia Configuration (FPX Online Banking, Cards, GrabPay)
+ *
+ * Production (Render / Cloud): set STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY,
+ * and STRIPE_WEBHOOK_SECRET as environment variables.
+ * Local Laragon: optionally put them in gitignored stripe_config.local.php.
+ */
+
+$localStripeFile = __DIR__ . '/stripe_config.local.php';
+$localStripeCfg = is_file($localStripeFile) ? (include $localStripeFile) : [];
+if (!is_array($localStripeCfg)) {
+    $localStripeCfg = [];
+}
+
+if (!defined('STRIPE_SECRET_KEY')) {
+    define('STRIPE_SECRET_KEY', trim((string)(getenv('STRIPE_SECRET_KEY') ?: ($localStripeCfg['secret_key'] ?? ''))));
+}
+if (!defined('STRIPE_PUBLISHABLE_KEY')) {
+    define('STRIPE_PUBLISHABLE_KEY', trim((string)(getenv('STRIPE_PUBLISHABLE_KEY') ?: ($localStripeCfg['publishable_key'] ?? ''))));
+}
+if (!defined('STRIPE_WEBHOOK_SECRET')) {
+    define('STRIPE_WEBHOOK_SECRET', trim((string)(getenv('STRIPE_WEBHOOK_SECRET') ?: ($localStripeCfg['webhook_secret'] ?? ''))));
+}
+
+function unifood_stripe_mode(): string {
+    $sk = STRIPE_SECRET_KEY;
+    if ($sk === '' || strpos($sk, 'sk_') !== 0) {
+        return 'unconfigured';
+    }
+    if (strpos($sk, 'sk_live_') === 0) {
+        return 'live';
+    }
+    return 'test';
+}
+
+function unifood_stripe_is_configured(): bool {
+    return unifood_stripe_mode() !== 'unconfigured';
+}
+
+function unifood_base_url(): string {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+        || ((int)($_SERVER['SERVER_PORT'] ?? 80) === 443);
+    $scheme = $isHttps ? 'https' : 'http';
+    $host = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+    return $scheme . '://' . $host . $scriptDir;
+}
+
+/**
+ * Native PHP cURL Stripe API caller (zero external dependencies)
+ */
+function unifood_stripe_request(string $method, string $endpoint, array $params = []): array {
+    $sk = STRIPE_SECRET_KEY;
+    if ($sk === '') {
+        return ['ok' => false, 'http_code' => 0, 'error' => 'Stripe Secret Key is not configured yet.'];
+    }
+
+    $url = 'https://api.stripe.com/v1' . $endpoint;
+    $ch = curl_init();
+    $headers = [
+        'Authorization: Bearer ' . $sk,
+        'Stripe-Version: 2024-06-20',
+    ];
+
+    if (strtoupper($method) === 'POST') {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($params));
+        $headers[] = 'Content-Type: application/x-www-form-urlencoded';
+    } elseif (!empty($params)) {
+        $url .= (strpos($url, '?') === false ? '?' : '&') . http_build_query($params);
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_URL            => $url,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER     => $headers,
+        CURLOPT_TIMEOUT        => 20,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_SSL_VERIFYPEER => true,
+    ]);
+
+    $raw = curl_exec($ch);
+    $errno = curl_errno($ch);
+    $errStr = curl_error($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($errno !== 0) {
+        return ['ok' => false, 'http_code' => $httpCode, 'error' => 'Stripe network error: ' . $errStr];
+    }
+
+    $decoded = json_decode((string)$raw, true);
+    if ($httpCode >= 200 && $httpCode < 300 && is_array($decoded)) {
+        return ['ok' => true, 'http_code' => $httpCode, 'data' => $decoded];
+    }
+
+    $apiMsg = $decoded['error']['message'] ?? ('Stripe API error (HTTP ' . $httpCode . ')');
+    $apiCode = $decoded['error']['code'] ?? '';
+    return ['ok' => false, 'http_code' => $httpCode, 'error' => $apiMsg, 'code' => $apiCode, 'data' => $decoded];
+}
+
+/**
+ * Verify Stripe webhook HMAC-SHA256 signature header
+ */
+function unifood_verify_stripe_signature(string $payload, string $sigHeader, string $secret, int $tolerance = 300): bool {
+    if ($secret === '' || $sigHeader === '') return false;
+    $timestamp = null;
+    $signatures = [];
+    foreach (explode(',', $sigHeader) as $part) {
+        $kv = explode('=', trim($part), 2);
+        if (count($kv) !== 2) continue;
+        if ($kv[0] === 't') $timestamp = (int)$kv[1];
+        if ($kv[0] === 'v1') $signatures[] = $kv[1];
+    }
+    if (!$timestamp || empty($signatures)) return false;
+    if (abs(time() - $timestamp) > $tolerance) return false;
+
+    $signedPayload = $timestamp . '.' . $payload;
+    $expected = hash_hmac('sha256', $signedPayload, $secret);
+    foreach ($signatures as $sig) {
+        if (hash_equals($expected, $sig)) {
+            return true;
+        }
+    }
+    return false;
+}

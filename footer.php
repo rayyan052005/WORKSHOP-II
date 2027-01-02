@@ -140,19 +140,38 @@
                 </div>
             </div>
 
-            <!-- Quick Top Up Section -->
+            <!-- Quick Top Up Section (Real Stripe FPX / Card / GrabPay + Demo Mode) -->
             <div style="background:#f7f6f2; border:1px solid #e5e3dc; border-radius:12px; padding:14px; margin-bottom:16px;">
-                <div style="font-size:12.5px; font-weight:600; color:#1a1e1b; margin-bottom:8px;">Add funds</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                    <span style="font-size:12.5px; font-weight:700; color:#1a1e1b;">Add funds</span>
+                    <span id="stripe-mode-pill" style="font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:#edf3ea; color:#1e462c; border:1px solid #cfe0cb;">Stripe FPX · Checking...</span>
+                </div>
+
+                <!-- Payment Method Selector -->
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#eceae2; padding:3px; border-radius:9px; margin-bottom:10px;">
+                    <button type="button" id="topup-tab-stripe" onclick="setWalletTopUpMethod('stripe')" style="padding:7px 8px; border:none; border-radius:7px; background:#ffffff; color:#1e462c; font-size:11.5px; font-weight:700; cursor:pointer; box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+                        FPX Bank / Card / GrabPay
+                    </button>
+                    <button type="button" id="topup-tab-demo" onclick="setWalletTopUpMethod('demo')" style="padding:7px 8px; border:none; border-radius:7px; background:transparent; color:#616962; font-size:11.5px; font-weight:600; cursor:pointer;">
+                        Instant Demo Credit
+                    </button>
+                </div>
+
+                <div id="stripe-bank-hint" style="font-size:11px; color:#546056; margin-bottom:9px; line-height:1.45;">
+                    Supports Maybank2u, CIMB Clicks, Bank Islam, RHB, Public Bank, Visa/Mastercard &amp; GrabPay (min RM 2.00).
+                </div>
+
                 <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:10px;">
-                    <button type="button" onclick="topUpWallet(10)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 10</button>
-                    <button type="button" onclick="topUpWallet(20)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 20</button>
-                    <button type="button" onclick="topUpWallet(50)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 50</button>
-                    <button type="button" onclick="topUpWallet(100)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 100</button>
+                    <button type="button" onclick="handleWalletQuickTopUp(10)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 10</button>
+                    <button type="button" onclick="handleWalletQuickTopUp(20)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 20</button>
+                    <button type="button" onclick="handleWalletQuickTopUp(50)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 50</button>
+                    <button type="button" onclick="handleWalletQuickTopUp(100)" style="background:#ffffff; border:1px solid #d7d5ce; color:#1a1e1b; font-weight:600; font-size:12.5px; padding:8px 4px; border-radius:8px; cursor:pointer;">+RM 100</button>
                 </div>
                 <div style="display:flex; gap:8px;">
-                    <input type="number" id="ewallet-custom-amount" min="1" max="5000" step="1" placeholder="Custom amount (RM)" style="flex:1; padding:8px 12px; border:1px solid #d7d5ce; border-radius:8px; font-size:13px; background:#ffffff; outline:none;">
-                    <button type="button" onclick="topUpCustomWallet()" style="background:#1e462c; color:#ffffff; border:none; padding:8px 16px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer;">Top up</button>
+                    <input type="number" id="ewallet-custom-amount" min="2" max="5000" step="0.50" placeholder="Custom amount (RM)" style="flex:1; padding:8px 12px; border:1px solid #d7d5ce; border-radius:8px; font-size:13px; background:#ffffff; outline:none;">
+                    <button type="button" id="ewallet-topup-submit" onclick="topUpCustomWallet()" style="background:#1e462c; color:#ffffff; border:none; padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap;">Pay via FPX</button>
                 </div>
+                <div id="stripe-topup-feedback" style="display:none; margin-top:8px; font-size:11.5px; padding:8px 10px; border-radius:8px;"></div>
             </div>
 
             <!-- Recent Wallet Transactions -->
@@ -379,11 +398,119 @@
             } catch (e) { }
         }
 
+        let walletTopUpMethod = 'stripe';
+        let stripeGatewayStatus = { configured: false, mode: 'unconfigured' };
+
+        async function refreshStripeStatus() {
+            const pill = document.getElementById('stripe-mode-pill');
+            try {
+                const res = await fetch('api_stripe.php?action=status');
+                const data = await res.json();
+                if (data && data.success) {
+                    stripeGatewayStatus = data;
+                    if (pill) {
+                        if (data.mode === 'live') {
+                            pill.textContent = 'Stripe Live · FPX Ready';
+                            pill.style.background = '#edf3ea';
+                            pill.style.color = '#1e462c';
+                            pill.style.borderColor = '#b9d6b3';
+                        } else if (data.mode === 'test') {
+                            pill.textContent = 'Stripe Test Mode · FPX';
+                            pill.style.background = '#fdf6e7';
+                            pill.style.color = '#8c6a27';
+                            pill.style.borderColor = '#e6d3a7';
+                        } else {
+                            pill.textContent = 'Stripe Keys Needed';
+                            pill.style.background = '#f5f1e8';
+                            pill.style.color = '#686256';
+                            pill.style.borderColor = '#dfd7c5';
+                        }
+                    }
+                }
+            } catch (e) { }
+        }
+
+        function setWalletTopUpMethod(method) {
+            walletTopUpMethod = method === 'demo' ? 'demo' : 'stripe';
+            const tabStripe = document.getElementById('topup-tab-stripe');
+            const tabDemo = document.getElementById('topup-tab-demo');
+            const hint = document.getElementById('stripe-bank-hint');
+            const submitBtn = document.getElementById('ewallet-topup-submit');
+            const fb = document.getElementById('stripe-topup-feedback');
+            if (fb) fb.style.display = 'none';
+
+            if (walletTopUpMethod === 'stripe') {
+                if (tabStripe) { tabStripe.style.background = '#ffffff'; tabStripe.style.color = '#1e462c'; tabStripe.style.fontWeight = '700'; tabStripe.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)'; }
+                if (tabDemo) { tabDemo.style.background = 'transparent'; tabDemo.style.color = '#616962'; tabDemo.style.fontWeight = '600'; tabDemo.style.boxShadow = 'none'; }
+                if (hint) hint.textContent = 'Supports Maybank2u, CIMB Clicks, Bank Islam, RHB, Public Bank, Visa/Mastercard & GrabPay (min RM 2.00).';
+                if (submitBtn) submitBtn.textContent = 'Pay via FPX';
+            } else {
+                if (tabDemo) { tabDemo.style.background = '#ffffff'; tabDemo.style.color = '#1e462c'; tabDemo.style.fontWeight = '700'; tabDemo.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)'; }
+                if (tabStripe) { tabStripe.style.background = 'transparent'; tabStripe.style.color = '#616962'; tabStripe.style.fontWeight = '600'; tabStripe.style.boxShadow = 'none'; }
+                if (hint) hint.textContent = 'Demo credit adds simulated campus funds instantly without redirecting to a bank.';
+                if (submitBtn) submitBtn.textContent = 'Top up';
+            }
+        }
+
+        function showStripeFeedback(msg, isError) {
+            const fb = document.getElementById('stripe-topup-feedback');
+            if (!fb) return;
+            fb.style.display = 'block';
+            fb.style.background = isError ? '#fef3f2' : '#edf3ea';
+            fb.style.border = isError ? '1px solid #f5c2c0' : '1px solid #c5ddc0';
+            fb.style.color = isError ? '#b42318' : '#1e462c';
+            fb.textContent = msg;
+        }
+
+        async function startStripeTopUp(amount) {
+            const amt = parseFloat(amount) || 0;
+            if (amt < 2 || amt > 5000) {
+                showStripeFeedback('Malaysian FPX online banking requires an amount between RM 2.00 and RM 5,000.00.', true);
+                return;
+            }
+            const submitBtn = document.getElementById('ewallet-topup-submit');
+            const prevLabel = submitBtn ? submitBtn.textContent : 'Pay via FPX';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Connecting...';
+            }
+            showStripeFeedback('Connecting securely to Stripe Malaysia FPX / Card checkout...', false);
+
+            try {
+                const fd = new FormData();
+                fd.append('action', 'create_topup_session');
+                fd.append('amount', amt.toFixed(2));
+                const res = await fetch('api_stripe.php', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (data && data.success && data.checkout_url) {
+                    window.location.href = data.checkout_url;
+                    return;
+                }
+                showStripeFeedback((data && data.error) ? data.error : 'Unable to start Stripe checkout.', true);
+            } catch (e) {
+                showStripeFeedback('Network error connecting to Stripe payment server.', true);
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = prevLabel;
+                }
+            }
+        }
+
+        function handleWalletQuickTopUp(amount) {
+            if (walletTopUpMethod === 'stripe') {
+                startStripeTopUp(amount);
+            } else {
+                topUpWallet(amount);
+            }
+        }
+
         function openEWalletModal() {
             const modal = document.getElementById('ewallet-modal');
             if (modal) {
                 modal.classList.add('open');
                 refreshWalletBalance();
+                refreshStripeStatus();
             }
         }
 
@@ -422,11 +549,15 @@
             const inp = document.getElementById('ewallet-custom-amount');
             const val = inp ? parseFloat(inp.value) : 0;
             if (!val || val <= 0) {
-                if (typeof showToast === 'function') showToast('⚠️ Enter a valid top-up amount in RM.', null);
+                if (typeof showToast === 'function') showToast('Enter a valid top-up amount in RM.', null);
                 return;
             }
-            inp.value = '';
-            topUpWallet(val);
+            if (walletTopUpMethod === 'stripe') {
+                startStripeTopUp(val);
+            } else {
+                inp.value = '';
+                topUpWallet(val);
+            }
         }
 
         document.addEventListener('DOMContentLoaded', () => {

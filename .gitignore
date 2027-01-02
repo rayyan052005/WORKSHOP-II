@@ -2,6 +2,7 @@
 .env
 mail_config.local.php
 db_nodes_config.local.php
+stripe_config.local.php
 
 # Unused legacy folder & logs
 laravel-app/

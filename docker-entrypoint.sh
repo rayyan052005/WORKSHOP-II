@@ -38,6 +38,9 @@ SetEnv SMTP_PORT "${SMTP_PORT:-587}"
 SetEnv SMTP_USER "${SMTP_USER:-rayyan.anuar@gmail.com}"
 SetEnv SMTP_PASS "${SMTP_PASS:-}"
 SetEnv SMTP_FROM_EMAIL "${SMTP_FROM_EMAIL:-rayyan.anuar@gmail.com}"
+SetEnv STRIPE_SECRET_KEY "${STRIPE_SECRET_KEY:-}"
+SetEnv STRIPE_PUBLISHABLE_KEY "${STRIPE_PUBLISHABLE_KEY:-}"
+SetEnv STRIPE_WEBHOOK_SECRET "${STRIPE_WEBHOOK_SECRET:-}"
 EOF
 
 # 3. Auto-seed empty cloud PostgreSQL database on first boot from unifood_backup.sql
