@@ -1210,22 +1210,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div style="margin-bottom:16px;">
                         <span style="display:block; font-size:12px; font-weight:600; color:#616962; margin-bottom:7px;">Demo accounts</span>
                         <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                            <button type="button" onclick="fillDemo('student')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('student')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                                 Student
                             </button>
-                            <button type="button" onclick="fillDemo('mirul')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('mirul')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1-5h16l1 5"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v8h14v-8"></path></svg>
                                 Vendor (Abang Mirul)
                             </button>
-                            <button type="button" onclick="fillDemo('vendor')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('vendor')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1-5h16l1 5"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v8h14v-8"></path></svg>
                                 Vendor (AL Baek)
                             </button>
-                            <button type="button" onclick="fillDemo('zus')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('zus')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1-5h16l1 5"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v8h14v-8"></path></svg>
                                 Vendor (ZUS Coffee)
                             </button>
-                            <button type="button" onclick="fillDemo('rider')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('rider')" style="padding:5px 10px; font-size:12px; font-weight:500; border-radius:7px; border:1px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="18.5" cy="17.5" r="3.5"></circle><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"></path><path d="M12 17.5V14l-3-3 4-3 2 3h2"></path></svg>
                                 Rider
                             </button>
-                            <button type="button" onclick="fillDemo('admin')" style="padding:5px 10px; font-size:12px; font-weight:600; border-radius:7px; border:1px solid #1e462c; background:#edf3ea; color:#1e462c; cursor:pointer;">
+                            <button type="button" onclick="fillDemo('admin')" style="padding:5px 10px; font-size:12px; font-weight:600; border-radius:7px; border:1px solid #1e462c; background:#edf3ea; color:#1e462c; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                                 Admin
                             </button>
                         </div>
@@ -1275,15 +1281,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <div style="margin-bottom:14px;">
                             <label style="display:block; font-size:12.5px; font-weight:600; color:#272e28; margin-bottom:6px;">Account type</label>
                             <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
-                                <button type="button" class="role-pick-card" id="role-card-student" onclick="selectRegisterRole('student')" style="padding:10px 8px; border-radius:9px; border:1.5px solid #1e462c; background:#edf3ea; color:#1e462c; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                                <button type="button" class="role-pick-card" id="role-card-student" onclick="selectRegisterRole('student')" style="padding:12px 8px; border-radius:10px; border:1.5px solid #1e462c; background:#edf3ea; color:#1e462c; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.14s;">
+                                    <span class="role-icon-badge" id="role-icon-student" style="width:32px; height:32px; border-radius:50%; background:#1e462c; color:#ffffff; display:inline-flex; align-items:center; justify-content:center; margin-bottom:2px; transition:all 0.14s;">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                                    </span>
                                     <span style="font-size:13px; font-weight:600;">Customer</span>
                                     <span style="font-size:11px; color:#5b675e;">Order meals</span>
                                 </button>
-                                <button type="button" class="role-pick-card" id="role-card-seller" onclick="selectRegisterRole('seller')" style="padding:10px 8px; border-radius:9px; border:1.5px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                                <button type="button" class="role-pick-card" id="role-card-seller" onclick="selectRegisterRole('seller')" style="padding:12px 8px; border-radius:10px; border:1.5px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.14s;">
+                                    <span class="role-icon-badge" id="role-icon-seller" style="width:32px; height:32px; border-radius:50%; background:#f3f1eb; color:#4b554d; display:inline-flex; align-items:center; justify-content:center; margin-bottom:2px; transition:all 0.14s;">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1-5h16l1 5"></path><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"></path><path d="M5 12v8h14v-8"></path><path d="M10 20v-5h4v5"></path></svg>
+                                    </span>
                                     <span style="font-size:13px; font-weight:600;">Vendor</span>
                                     <span style="font-size:11px; color:#616962;">Run a stall</span>
                                 </button>
-                                <button type="button" class="role-pick-card" id="role-card-rider" onclick="selectRegisterRole('rider')" style="padding:10px 8px; border-radius:9px; border:1.5px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                                <button type="button" class="role-pick-card" id="role-card-rider" onclick="selectRegisterRole('rider')" style="padding:12px 8px; border-radius:10px; border:1.5px solid #dfddd6; background:#ffffff; color:#1a1e1b; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:4px; transition:all 0.14s;">
+                                    <span class="role-icon-badge" id="role-icon-rider" style="width:32px; height:32px; border-radius:50%; background:#f3f1eb; color:#4b554d; display:inline-flex; align-items:center; justify-content:center; margin-bottom:2px; transition:all 0.14s;">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"></circle><circle cx="18.5" cy="17.5" r="3.5"></circle><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"></path><path d="M12 17.5V14l-3-3 4-3 2 3h2"></path></svg>
+                                    </span>
                                     <span style="font-size:13px; font-weight:600;">Rider</span>
                                     <span style="font-size:11px; color:#616962;">Deliver orders</span>
                                 </button>
@@ -1412,15 +1427,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             const roles = ['student', 'seller', 'rider'];
             roles.forEach(r => {
                 const card = document.getElementById('role-card-' + r);
+                const icon = document.getElementById('role-icon-' + r);
                 if (!card) return;
                 if (r === role) {
                     card.style.borderColor = '#1e462c';
                     card.style.background = '#edf3ea';
                     card.style.color = '#1e462c';
+                    if (icon) {
+                        icon.style.background = '#1e462c';
+                        icon.style.color = '#ffffff';
+                    }
                 } else {
                     card.style.borderColor = '#dfddd6';
                     card.style.background = '#ffffff';
                     card.style.color = '#1a1e1b';
+                    if (icon) {
+                        icon.style.background = '#f3f1eb';
+                        icon.style.color = '#4b554d';
+                    }
                 }
             });
 
