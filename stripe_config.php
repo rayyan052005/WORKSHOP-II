@@ -6,9 +6,10 @@ if (PHP_SAPI !== 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
 /**
  * UniFood Stripe Malaysia Configuration (FPX Online Banking, Cards, GrabPay)
  *
- * Production (Render / Cloud): set STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY,
- * and STRIPE_WEBHOOK_SECRET as environment variables.
- * Local Laragon: optionally put them in gitignored stripe_config.local.php.
+ * Resolution priority:
+ *   1. Environment variables (Render / Cloud: STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET)
+ *   2. Local gitignored override (stripe_config.local.php)
+ *   3. PostgreSQL `app_settings` table (configurable live by Super Admin in Admin Portal -> E-Wallets)
  */
 
 $localStripeFile = __DIR__ . '/stripe_config.local.php';
@@ -17,22 +18,66 @@ if (!is_array($localStripeCfg)) {
     $localStripeCfg = [];
 }
 
+function unifood_load_stripe_db_settings(): array {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    $cache = [];
+    try {
+        $dsn = sprintf(
+            'pgsql:host=%s;port=%s;dbname=%s',
+            getenv('DB_HOST') ?: '127.0.0.1',
+            getenv('DB_PORT') ?: '5432',
+            getenv('DB_DATABASE') ?: 'unifood'
+        );
+        $pdo = new PDO($dsn, getenv('DB_USERNAME') ?: 'postgres', getenv('DB_PASSWORD') ?: '123', [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_TIMEOUT => 2
+        ]);
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key VARCHAR(120) PRIMARY KEY,
+                setting_value TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        ");
+        $rows = $pdo->query("SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'stripe_%'")->fetchAll();
+        foreach ($rows as $r) {
+            $cache[(string)$r['setting_key']] = trim((string)$r['setting_value']);
+        }
+    } catch (Throwable $e) {
+        // Ignore if DB temporarily unreachable
+    }
+    return $cache;
+}
+
+$envSk = trim((string)getenv('STRIPE_SECRET_KEY'));
+$envPk = trim((string)getenv('STRIPE_PUBLISHABLE_KEY'));
+$envWh = trim((string)getenv('STRIPE_WEBHOOK_SECRET'));
+$locSk = trim((string)($localStripeCfg['secret_key'] ?? ''));
+$locPk = trim((string)($localStripeCfg['publishable_key'] ?? ''));
+$locWh = trim((string)($localStripeCfg['webhook_secret'] ?? ''));
+
+$dbStripe = ($envSk === '' && $locSk === '') || ($envWh === '' && $locWh === '')
+    ? unifood_load_stripe_db_settings()
+    : [];
+
 if (!defined('STRIPE_SECRET_KEY')) {
-    define('STRIPE_SECRET_KEY', trim((string)(getenv('STRIPE_SECRET_KEY') ?: ($localStripeCfg['secret_key'] ?? ''))));
+    define('STRIPE_SECRET_KEY', $envSk !== '' ? $envSk : ($locSk !== '' ? $locSk : ($dbStripe['stripe_secret_key'] ?? '')));
 }
 if (!defined('STRIPE_PUBLISHABLE_KEY')) {
-    define('STRIPE_PUBLISHABLE_KEY', trim((string)(getenv('STRIPE_PUBLISHABLE_KEY') ?: ($localStripeCfg['publishable_key'] ?? ''))));
+    define('STRIPE_PUBLISHABLE_KEY', $envPk !== '' ? $envPk : ($locPk !== '' ? $locPk : ($dbStripe['stripe_publishable_key'] ?? '')));
 }
 if (!defined('STRIPE_WEBHOOK_SECRET')) {
-    define('STRIPE_WEBHOOK_SECRET', trim((string)(getenv('STRIPE_WEBHOOK_SECRET') ?: ($localStripeCfg['webhook_secret'] ?? ''))));
+    define('STRIPE_WEBHOOK_SECRET', $envWh !== '' ? $envWh : ($locWh !== '' ? $locWh : ($dbStripe['stripe_webhook_secret'] ?? '')));
 }
 
 function unifood_stripe_mode(): string {
     $sk = STRIPE_SECRET_KEY;
-    if ($sk === '' || strpos($sk, 'sk_') !== 0) {
+    if ($sk === '' || (strpos($sk, 'sk_') !== 0 && strpos($sk, 'rk_') !== 0)) {
         return 'unconfigured';
     }
-    if (strpos($sk, 'sk_live_') === 0) {
+    if (strpos($sk, 'sk_live_') === 0 || strpos($sk, 'rk_live_') === 0) {
         return 'live';
     }
     return 'test';
@@ -40,6 +85,12 @@ function unifood_stripe_mode(): string {
 
 function unifood_stripe_is_configured(): bool {
     return unifood_stripe_mode() !== 'unconfigured';
+}
+
+function unifood_stripe_masked_key(string $k): string {
+    if ($k === '') return '';
+    if (strlen($k) <= 12) return '••••••••';
+    return substr($k, 0, 8) . '••••••••' . substr($k, -4);
 }
 
 function unifood_base_url(): string {
@@ -55,8 +106,8 @@ function unifood_base_url(): string {
 /**
  * Native PHP cURL Stripe API caller (zero external dependencies)
  */
-function unifood_stripe_request(string $method, string $endpoint, array $params = []): array {
-    $sk = STRIPE_SECRET_KEY;
+function unifood_stripe_request(string $method, string $endpoint, array $params = [], ?string $overrideSecretKey = null): array {
+    $sk = $overrideSecretKey !== null ? trim($overrideSecretKey) : STRIPE_SECRET_KEY;
     if ($sk === '') {
         return ['ok' => false, 'http_code' => 0, 'error' => 'Stripe Secret Key is not configured yet.'];
     }

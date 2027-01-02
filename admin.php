@@ -448,6 +448,29 @@ require_once 'header.php';
 
 <!-- TAB 6: E-WALLETS & LEDGER -->
 <section class="admin-panel" id="panel-wallets">
+    <!-- Stripe Malaysia Payment Gateway Setup (FPX / Card / GrabPay) -->
+    <div class="admin-card" style="margin-bottom:16px; border:1px solid #d5e2d2; background:#fbfdf9;">
+        <div class="admin-toolbar" style="margin-bottom:10px;">
+            <div>
+                <h3 style="font-size:15px; font-weight:800; margin:0; color:#1e462c;">Stripe Malaysia Gateway (FPX Online Banking · Card · GrabPay)</h3>
+                <div style="font-size:12px; color:#5a655c; margin-top:2px;">Paste your Stripe Secret Key once to activate real/test Malaysian online banking immediately (no server restart needed).</div>
+            </div>
+            <span id="admin-stripe-status-badge" style="font-size:11.5px; font-weight:700; padding:4px 10px; border-radius:999px; background:#f5f1e8; color:#686256; border:1px solid #dfd7c5;">Checking...</span>
+        </div>
+        <form onsubmit="saveAdminStripeKeys(event)" style="display:grid; grid-template-columns:1.4fr 1.1fr auto; gap:10px; align-items:end;">
+            <div>
+                <label style="display:block; font-size:11.5px; font-weight:700; color:#2b362d; margin-bottom:4px;">Stripe Secret Key (`sk_test_...` or `sk_live_...`)</label>
+                <input type="password" id="admin-stripe-sk" placeholder="sk_test_51... or sk_live_51..." required style="width:100%; height:36px; border:1px solid #d5d3cb; border-radius:8px; padding:0 10px; font-size:12.5px; background:#ffffff;">
+            </div>
+            <div>
+                <label style="display:block; font-size:11.5px; font-weight:700; color:#2b362d; margin-bottom:4px;">Webhook Signing Secret (`whsec_...`, optional)</label>
+                <input type="password" id="admin-stripe-wh" placeholder="whsec_..." style="width:100%; height:36px; border:1px solid #d5d3cb; border-radius:8px; padding:0 10px; font-size:12.5px; background:#ffffff;">
+            </div>
+            <button type="submit" id="admin-stripe-save-btn" class="adm-btn adm-btn-primary" style="height:36px; white-space:nowrap;">Save &amp; Verify</button>
+        </form>
+        <div id="admin-stripe-msg" style="margin-top:8px; font-size:12px; color:#5a655c;"></div>
+    </div>
+
     <!-- Vendor Bank Withdrawal Requests -->
     <div class="admin-card">
         <div class="admin-toolbar">
@@ -2113,8 +2136,74 @@ async function clearVerificationsAdmin() {
     loadAdminDashboard(false);
 }
 
+async function loadAdminStripeStatus() {
+    const badge = document.getElementById('admin-stripe-status-badge');
+    const msg = document.getElementById('admin-stripe-msg');
+    if (!badge) return;
+    try {
+        const res = await fetch('api_stripe.php?action=status&_=' + Date.now());
+        const data = await res.json();
+        if (data && data.success) {
+            if (data.mode === 'live') {
+                badge.textContent = 'LIVE · Active (' + (data.masked_secret || '') + ')';
+                badge.style.background = '#edf3ea';
+                badge.style.color = '#1e462c';
+                badge.style.borderColor = '#b9d6b3';
+            } else if (data.mode === 'test') {
+                badge.textContent = 'TEST MODE · Active (' + (data.masked_secret || '') + ')';
+                badge.style.background = '#fdf6e7';
+                badge.style.color = '#8c6a27';
+                badge.style.borderColor = '#e6d3a7';
+            } else {
+                badge.textContent = 'Not Configured';
+                badge.style.background = '#fef3f2';
+                badge.style.color = '#b42318';
+                badge.style.borderColor = '#f5c2c0';
+            }
+            if (msg && data.webhook_url) {
+                msg.textContent = 'Webhook endpoint: ' + data.webhook_url + (data.has_webhook_sec ? ' · Webhook secret saved' : '');
+            }
+        }
+    } catch (e) {}
+}
+
+async function saveAdminStripeKeys(e) {
+    e.preventDefault();
+    const skInp = document.getElementById('admin-stripe-sk');
+    const whInp = document.getElementById('admin-stripe-wh');
+    const btn = document.getElementById('admin-stripe-save-btn');
+    const msg = document.getElementById('admin-stripe-msg');
+    if (!skInp || !skInp.value.trim()) return;
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifying...'; }
+    try {
+        const fd = new FormData();
+        fd.append('action', 'save_settings');
+        fd.append('secret_key', skInp.value.trim());
+        fd.append('webhook_secret', whInp ? whInp.value.trim() : '');
+        const res = await fetch('api_stripe.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data && data.success) {
+            skInp.value = '';
+            if (whInp) whInp.value = '';
+            if (msg) { msg.style.color = '#1e462c'; msg.textContent = data.message; }
+            notifyAdmin(data.message);
+            loadAdminStripeStatus();
+        } else {
+            const err = (data && data.error) ? data.error : 'Failed to save Stripe key.';
+            if (msg) { msg.style.color = '#b42318'; msg.textContent = err; }
+            notifyAdmin(err);
+        }
+    } catch (err) {
+        if (msg) { msg.style.color = '#b42318'; msg.textContent = 'Network error saving Stripe settings.'; }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Save & Verify'; }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     loadAdminDashboard(false);
+    loadAdminStripeStatus();
 });
 </script>
 

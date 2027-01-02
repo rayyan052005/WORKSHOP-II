@@ -334,14 +334,67 @@ function unifood_credit_stripe_session(PDO $pdo, array $session): array {
 // ============================================================
 if ($action === 'status') {
     echo json_encode([
-        'success'     => true,
-        'configured'  => unifood_stripe_is_configured(),
-        'mode'        => unifood_stripe_mode(),
-        'currency'    => 'MYR',
-        'min_rm'      => 2.00,
-        'max_rm'      => 5000.00,
-        'webhook_url' => unifood_base_url() . '/api_stripe.php?action=webhook',
+        'success'         => true,
+        'configured'      => unifood_stripe_is_configured(),
+        'mode'            => unifood_stripe_mode(),
+        'masked_secret'   => unifood_stripe_masked_key(STRIPE_SECRET_KEY),
+        'has_webhook_sec' => STRIPE_WEBHOOK_SECRET !== '',
+        'currency'        => 'MYR',
+        'min_rm'          => 2.00,
+        'max_rm'          => 5000.00,
+        'webhook_url'     => unifood_base_url() . '/api_stripe.php?action=webhook',
     ]);
+    exit;
+}
+
+// ============================================================
+// 1B. ADMIN-ONLY: SAVE & VERIFY STRIPE KEYS LIVE IN DATABASE
+// ============================================================
+if ($action === 'save_settings') {
+    unifood_require_api_auth(['admin', 'superadmin']);
+    $sk = trim((string)($_POST['secret_key'] ?? ''));
+    $wh = trim((string)($_POST['webhook_secret'] ?? ''));
+
+    if ($sk === '' || (strpos($sk, 'sk_') !== 0 && strpos($sk, 'rk_') !== 0)) {
+        echo json_encode(['success' => false, 'error' => 'Please enter a valid Stripe Secret Key starting with sk_test_, sk_live_, or rk_.']);
+        exit;
+    }
+
+    // Live-verify the key directly with Stripe API before saving
+    $verify = unifood_stripe_request('GET', '/balance', [], $sk);
+    if (empty($verify['ok'])) {
+        echo json_encode(['success' => false, 'error' => 'Stripe rejected this key: ' . ($verify['error'] ?? 'Authentication failed')]);
+        exit;
+    }
+
+    try {
+        $pdo = unifood_stripe_pdo();
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key VARCHAR(120) PRIMARY KEY,
+                setting_value TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        ");
+        $up = $pdo->prepare("
+            INSERT INTO app_settings (setting_key, setting_value, updated_at)
+            VALUES (:k, :v, CURRENT_TIMESTAMP)
+            ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = CURRENT_TIMESTAMP
+        ");
+        $up->execute(['k' => 'stripe_secret_key', 'v' => $sk]);
+        if ($wh !== '') {
+            $up->execute(['k' => 'stripe_webhook_secret', 'v' => $wh]);
+        }
+        $mode = (strpos($sk, 'sk_live_') === 0 || strpos($sk, 'rk_live_') === 0) ? 'live' : 'test';
+        echo json_encode([
+            'success'       => true,
+            'mode'          => $mode,
+            'masked_secret' => unifood_stripe_masked_key($sk),
+            'message'       => 'Stripe key verified and activated (' . strtoupper($mode) . ' mode)! FPX / Card / GrabPay top-ups are now live.'
+        ]);
+    } catch (Throwable $e) {
+        echo json_encode(['success' => false, 'error' => 'Could not save Stripe key: ' . $e->getMessage()]);
+    }
     exit;
 }
 
