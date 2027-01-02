@@ -1168,18 +1168,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <!-- Mode Switcher: Sign In vs Create Account -->
                 <?php
-                $btnLoginBg    = ($authTab === 'login') ? '#ffffff' : 'transparent';
-                $btnLoginColor = ($authTab === 'login') ? '#1a1e1b' : '#616962';
-                $btnRegBg      = ($authTab === 'register') ? '#ffffff' : 'transparent';
-                $btnRegColor   = ($authTab === 'register') ? '#1a1e1b' : '#616962';
-                $showLogin     = ($authTab === 'login') ? 'block' : 'none';
-                $showRegister  = ($authTab === 'register') ? 'block' : 'none';
+                $btnLoginBg      = ($authTab === 'login') ? '#ffffff' : 'transparent';
+                $btnLoginColor   = ($authTab === 'login') ? '#1a1e1b' : '#616962';
+                $btnRegBg        = ($authTab === 'register') ? '#ffffff' : 'transparent';
+                $btnRegColor     = ($authTab === 'register') ? '#1a1e1b' : '#616962';
+                $tabLoginStyle   = "padding:8px 12px; border-radius:7px; border:none; font-size:13px; font-weight:600; cursor:pointer; transition:all 0.14s; background:{$btnLoginBg}; color:{$btnLoginColor};";
+                $tabRegStyle     = "padding:8px 12px; border-radius:7px; border:none; font-size:13px; font-weight:600; cursor:pointer; transition:all 0.14s; background:{$btnRegBg}; color:{$btnRegColor};";
+                $panelLoginStyle = ($authTab === 'login') ? 'display:block;' : 'display:none;';
+                $panelRegStyle   = ($authTab === 'register') ? 'display:block;' : 'display:none;';
                 ?>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; background:#ecebe5; padding:4px; border-radius:10px; margin:8px 0 18px;">
-                    <button type="button" id="tab-btn-signin" onclick="switchAuthTab('login')" style="padding:8px 12px; border-radius:7px; border:none; font-size:13px; font-weight:600; cursor:pointer; transition:all 0.14s; background:<?= $btnLoginBg ?>; color:<?= $btnLoginColor ?>;">
+                    <button type="button" id="tab-btn-signin" onclick="switchAuthTab('login')" style="<?= $tabLoginStyle ?>">
                         Sign in
                     </button>
-                    <button type="button" id="tab-btn-register" onclick="switchAuthTab('register')" style="padding:8px 12px; border-radius:7px; border:none; font-size:13px; font-weight:600; cursor:pointer; transition:all 0.14s; background:<?= $btnRegBg ?>; color:<?= $btnRegColor ?>;">
+                    <button type="button" id="tab-btn-register" onclick="switchAuthTab('register')" style="<?= $tabRegStyle ?>">
                         Create account
                     </button>
                 </div>
@@ -1196,24 +1198,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <!-- 3. EMAIL VERIFICATION CODE (OTP) PANEL -->
                 <?php
-                $showVerify  = ($authTab === 'verify' && !empty($_SESSION['pending_registration'])) ? 'block' : 'none';
-                $mailCfgNow  = is_file(__DIR__ . '/mail_config.php') ? (include __DIR__ . '/mail_config.php') : [];
-                $hasRealSmtp = !empty(trim($mailCfgNow['smtp_pass'] ?? ''));
-                $showSmtpBox = $hasRealSmtp ? 'none' : 'block';
-                $pendReg     = $_SESSION['pending_registration'] ?? [
+                $panelVerifyStyle = ($authTab === 'verify' && !empty($_SESSION['pending_registration'])) ? 'display:block;' : 'display:none;';
+                $mailCfgNow       = is_file(__DIR__ . '/mail_config.php') ? (include __DIR__ . '/mail_config.php') : [];
+                $hasRealSmtp      = !empty(trim($mailCfgNow['smtp_pass'] ?? ''));
+                $smtpBoxStyle     = ($hasRealSmtp ? 'display:none;' : 'display:block;') . ' background:#fdf8eb; border:1px solid #ead39c; border-radius:10px; padding:12px 14px; margin-bottom:14px;';
+                $pendReg          = $_SESSION['pending_registration'] ?? [
                     'email'    => '',
                     'name'     => '',
                     'otp_code' => ''
                 ];
                 ?>
-                <div id="auth-panel-verify" style="display:<?= $showVerify ?>;">
+                <div id="auth-panel-verify" style="<?= $panelVerifyStyle ?>">
                     <h2>Verify your email</h2>
                     <p class="subtitle">
                         We sent a 6-digit code from <strong>rayyan.anuar@gmail.com</strong> to <strong><?= htmlspecialchars($pendReg['email'], ENT_QUOTES, 'UTF-8') ?></strong>.
                     </p>
 
                     <!-- One-Time Gmail App Password Setup Box (only shown if smtp_pass in mail_config.php is empty) -->
-                    <div style="display:<?= $showSmtpBox ?>; background:#fdf8eb; border:1px solid #ead39c; border-radius:10px; padding:12px 14px; margin-bottom:14px;">
+                    <div style="<?= $smtpBoxStyle ?>">
                         <div style="font-size:12.5px; font-weight:600; color:#7a5200; margin-bottom:4px;">
                             Gmail SMTP configuration needed
                         </div>
@@ -1270,7 +1272,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
 
                 <!-- 1. SIGN IN PANEL -->
-                <div id="auth-panel-login" style="display:<?= $showLogin ?>;">
+                <div id="auth-panel-login" style="<?= $panelLoginStyle ?>">
                     <h2>Sign in</h2>
                     <p class="subtitle">Order food, manage your stall, or deliver across campus.</p>
 
@@ -1337,7 +1339,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
 
                 <!-- 2. CREATE ACCOUNT (REGISTER) PANEL -->
-                <div id="auth-panel-register" style="display:<?= $showRegister ?>;">
+                <div id="auth-panel-register" style="<?= $panelRegStyle ?>">
                     <h2>Create an account</h2>
                     <p class="subtitle">Register as a customer, stall vendor, or campus rider.</p>
 

@@ -793,17 +793,31 @@ require_once 'header.php';
                 style="background:none; border:none; font-size:18px; cursor:pointer; color:#78867a;">✕</button>
         </div>
 
+        <?php
+        $riderAvatarUrl = !empty($riderStats['avatar_url']) ? htmlspecialchars($riderStats['avatar_url'], ENT_QUOTES, 'UTF-8') : '';
+        $riderImgStyle = !empty($riderStats['avatar_url'])
+            ? 'width:100%; height:100%; object-fit:cover; display:block;'
+            : 'width:100%; height:100%; object-fit:cover; display:none;';
+        $riderPlaceholderStyle = empty($riderStats['avatar_url'])
+            ? 'font-size:42px; display:block;'
+            : 'font-size:42px; display:none;';
+        $riderBootJson = json_encode([
+            'riderId'       => $riderId,
+            'todayEarnings' => (float)($riderStats['earnings_today'] ?? 0.00),
+            'initials'      => (string)($initials ?? 'CR'),
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        ?>
         <!-- Current / Live Preview -->
         <div
             style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 0 18px;">
             <div
                 style="position:relative; width:96px; height:96px; border-radius:24px; border:3px solid #327546; box-shadow:0 8px 24px rgba(50,117,70,0.18); overflow:hidden; background:#eef4ec; display:flex; align-items:center; justify-content:center;">
                 <img id="modal-avatar-preview"
-                    src="<?= !empty($riderStats['avatar_url']) ? htmlspecialchars($riderStats['avatar_url'], ENT_QUOTES, 'UTF-8') : '' ?>"
+                    src="<?= $riderAvatarUrl ?>"
                     alt="Preview"
-                    style="width:100%; height:100%; object-fit:cover; display:<?= !empty($riderStats['avatar_url']) ? 'block' : 'none' ?>;">
+                    style="<?= $riderImgStyle ?>">
                 <span id="modal-avatar-placeholder"
-                    style="font-size:42px; display:<?= empty($riderStats['avatar_url']) ? 'block' : 'none' ?>;">🛵</span>
+                    style="<?= $riderPlaceholderStyle ?>">🛵</span>
             </div>
             <div style="font-size:13px; color:#23442a; margin-top:8px; font-weight:700;">
                 <?= htmlspecialchars($riderName, ENT_QUOTES, 'UTF-8') ?>
@@ -845,8 +859,10 @@ require_once 'header.php';
     </div>
 </div>
 
+<script type="application/json" id="rider-boot-data"><?= $riderBootJson ?></script>
 <script>
-    const CURRENT_RIDER_ID = <?= json_encode($riderId) ?>;
+    const RIDER_BOOT = JSON.parse(document.getElementById('rider-boot-data').textContent || '{}');
+    const CURRENT_RIDER_ID = RIDER_BOOT.riderId || 1;
     let runnerOnDuty = true;
     let currentRiderTab = 'available';
 
@@ -855,7 +871,7 @@ require_once 'header.php';
     let activeDeliveries = [];
     let completedDeliveries = [];
 
-    let todayEarnings = <?= json_encode((float)($riderStats['earnings_today'] ?? 0.00)) ?>;
+    let todayEarnings = Number(RIDER_BOOT.todayEarnings || 0);
 
     function toggleDutyStatus() {
         runnerOnDuty = !runnerOnDuty;
@@ -1630,7 +1646,7 @@ require_once 'header.php';
             } else {
                 sidebarAvatar.style.overflow = '';
                 sidebarAvatar.style.padding = '';
-                sidebarAvatar.textContent = <?= json_encode($initials ?? 'CR') ?>;
+                sidebarAvatar.textContent = RIDER_BOOT.initials || 'CR';
             }
         }
     }
