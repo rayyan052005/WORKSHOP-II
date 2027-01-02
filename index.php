@@ -529,8 +529,8 @@ $indexBootJson = json_encode([
     </div>
 </section>
 
-<!-- Vendor / Stall Selection Pills (only open stalls are selectable) -->
-<?php if (!empty($openSellers) || !empty($closedSellers)): ?>
+<!-- Vendor / Stall Selection Pills (only open stalls are shown) -->
+<?php if (!empty($openSellers)): ?>
 <div class="vendor-selection-bar" style="display:flex; align-items:center; gap:7px; overflow-x:auto; padding:4px 0 10px; margin-bottom:8px; scrollbar-width:none;">
     <span style="font-size:12px; font-weight:600; color:#616962; white-space:nowrap; margin-right:4px;">Stalls:</span>
     <button type="button" class="vendor-filter-pill active" data-stall="all" onclick="selectStallFilter('all', this)"
@@ -542,12 +542,6 @@ $indexBootJson = json_encode([
                 style="padding:6px 12px; font-size:12.5px; font-weight:500; border-radius:8px; border:1px solid var(--border-color); background:#fff; cursor:pointer; white-space:nowrap; transition:all 0.14s ease;">
             <?= htmlspecialchars($s['stall_name'], ENT_QUOTES, 'UTF-8') ?>
         </button>
-    <?php endforeach; ?>
-    <?php foreach ($closedSellers as $cs): ?>
-        <span title="This stall is currently closed and not accepting orders"
-              style="padding:6px 11px; font-size:12px; font-weight:500; border-radius:8px; border:1px dashed #d8cfc0; background:#f3efe6; color:#8b8173; white-space:nowrap; cursor:not-allowed; opacity:0.85;">
-            <?= htmlspecialchars($cs['stall_name'], ENT_QUOTES, 'UTF-8') ?> · Closed
-        </span>
     <?php endforeach; ?>
 </div>
 <style>
