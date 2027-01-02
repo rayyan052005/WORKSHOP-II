@@ -965,6 +965,14 @@ require_once 'header.php';
         } else {
             availContainer.innerHTML = availableJobs.map((job, idx) => {
                 const isReadyForPickup = job.status === 'ready';
+                const spBadge = job.deliverySpeed === 'fast'
+                    ? `<span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:#fdf6e7; color:#8c6a27; border:1px solid #e6d3a7;">FAST PRIORITY</span>`
+                    : (job.deliverySpeed === 'slower'
+                        ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#eef3ef; color:#4f5f53;">SLOWER</span>`
+                        : `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f3f1eb; color:#1e462c;">NORMAL</span>`);
+                const schedBadge = job.scheduledFor
+                    ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f5eedc; color:#8c6a27;">Scheduled: ${String(job.scheduledFor).replace(/</g, '&lt;')}</span>`
+                    : '';
                 return `
                 <div class="job-card">
                     <div>
@@ -972,6 +980,8 @@ require_once 'header.php';
                             <div>
                                 <div class="job-code" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                     <span>🛵 Order #${job.code}</span>
+                                    ${spBadge}
+                                    ${schedBadge}
                                     <span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isReadyForPickup ? '#e8f4e6' : '#fff3e6'}; color:${isReadyForPickup ? '#1e5a2c' : '#b84918'};">
                                         ${isReadyForPickup ? '⚡ READY FOR PICKUP' : '🍳 VENDOR PREPARING'}
                                     </span>
@@ -1040,13 +1050,23 @@ require_once 'header.php';
             activeContainer.innerHTML = activeDeliveries.map((del, idx) => {
                 const isInTransit = del.status === 'delivering';
                 const isReadyForPickup = del.status === 'ready';
+                const spBadge = del.deliverySpeed === 'fast'
+                    ? `<span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:#fdf6e7; color:#8c6a27; border:1px solid #e6d3a7;">FAST PRIORITY</span>`
+                    : (del.deliverySpeed === 'slower'
+                        ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#eef3ef; color:#4f5f53;">SLOWER</span>`
+                        : `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f3f1eb; color:#1e462c;">NORMAL</span>`);
+                const schedBadge = del.scheduledFor
+                    ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f5eedc; color:#8c6a27;">Scheduled: ${String(del.scheduledFor).replace(/</g, '&lt;')}</span>`
+                    : '';
                 return `
                     <div class="job-card active-mission">
                         <div>
                             <div class="job-card-top">
                                 <div>
-                                    <div class="job-code" style="display:flex; align-items:center; gap:6px;">
+                                    <div class="job-code" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                         <span>Order #${del.code}</span>
+                                        ${spBadge}
+                                        ${schedBadge}
                                         <span style="font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isInTransit ? '#e8f4e6' : (isReadyForPickup ? '#e6f1fc' : '#fff3e6')}; color:${isInTransit ? '#1e5a2c' : (isReadyForPickup ? '#1e65b8' : '#b84918')};">
                                             ${isInTransit ? '🚀 ON THE WAY' : (isReadyForPickup ? '⚡ READY FOR PICKUP' : '🍳 VENDOR PREPARING')}
                                         </span>
@@ -1321,6 +1341,8 @@ require_once 'header.php';
                     if (st !== 'delivering' && st !== 'completed' && vendorStatusMap[j.order_code] === 'ready') {
                         st = 'ready';
                     }
+                    const spRaw = String(j.delivery_speed || 'normal').toLowerCase();
+                    const estBySpeed = spRaw === 'fast' ? '10–15 mins (Fast)' : (spRaw === 'slower' ? '30–45 mins (Slower)' : '18–25 mins (Normal)');
                     return {
                         id: j.id,
                         code: j.order_code,
@@ -1332,7 +1354,9 @@ require_once 'header.php';
                         items: j.items_summary || 'Prepared campus meal package',
                         orderTotal: parseFloat(j.total_amount) || 0,
                         fee: parseFloat(j.delivery_fee) || 2.00,
-                        estTime: '3–5 mins ride',
+                        deliverySpeed: spRaw,
+                        scheduledFor: j.scheduled_for || '',
+                        estTime: j.scheduled_for ? ('Scheduled: ' + j.scheduled_for) : estBySpeed,
                         placedAt: j.placed_at || 'Just now',
                         status: st
                     };

@@ -17,6 +17,10 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_TIMEOUT => 2
     ]);
+    $pdo->exec("
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_speed VARCHAR(20) DEFAULT 'normal';
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_for VARCHAR(80) DEFAULT NULL;
+    ");
 } catch (Throwable $e) {
     // Database connection fallback handled gracefully
 }
@@ -56,6 +60,8 @@ if ($action === 'my_orders') {
         $st = $pdo->prepare("
             SELECT o.id, o.order_code, o.seller_id, o.rider_id, o.order_type, o.delivery_spot,
                    o.delivery_note, o.total_amount, o.delivery_fee, o.status, o.payment_method,
+                   COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                   COALESCE(o.scheduled_for, '') AS scheduled_for,
                    COALESCE(o.reject_reason, '') AS reject_reason,
                    o.customer_name, o.items_summary, COALESCE(o.stall_label, s.stall_name) AS stall_name,
                    r.rider_name, to_char(o.created_at, 'HH12:MI AM') AS created_time
@@ -155,8 +161,9 @@ if ($pdo) {
     }
 }
 
-// Distance-based delivery fee calculator (UTeM Durian Tunggal GPS coordinates)
-function unifood_calculate_delivery_quote(string $stallLabel, string $destination): array {
+// Distance + Speed-based delivery fee calculator (UTeM Durian Tunggal GPS coordinates)
+// Supports 3 tiers: slower (-RM 1.00, min RM 1.00), normal (base), fast (+RM 2.50 priority)
+function unifood_calculate_delivery_quote(string $stallLabel, string $destination, string $speed = 'normal'): array {
     $coords = [
         // Drop-off destinations
         'FTMK'                      => ['lat' => 2.3145, 'lng' => 102.3218],
@@ -197,17 +204,43 @@ function unifood_calculate_delivery_quote(string $stallLabel, string $destinatio
     $straightKm = 2 * 6371 * atan2(sqrt($a), sqrt(1 - $a));
     $roadKm = max(0.4, round($straightKm * 1.35, 1));
 
-    if ($roadKm <= 0.5)      $fee = 2.00;
-    elseif ($roadKm <= 0.9)  $fee = 2.50;
-    elseif ($roadKm <= 1.4)  $fee = 3.00;
-    elseif ($roadKm <= 2.0)  $fee = 3.50;
-    elseif ($roadKm <= 3.0)  $fee = 4.00;
-    elseif ($roadKm <= 5.0)  $fee = 5.50;
-    elseif ($roadKm <= 6.0)  $fee = 6.50;
-    elseif ($roadKm <= 7.0)  $fee = 7.50;
-    else                     $fee = 8.50;
+    if ($roadKm <= 0.5)      $baseFee = 2.00;
+    elseif ($roadKm <= 0.9)  $baseFee = 2.50;
+    elseif ($roadKm <= 1.4)  $baseFee = 3.00;
+    elseif ($roadKm <= 2.0)  $baseFee = 3.50;
+    elseif ($roadKm <= 3.0)  $baseFee = 4.00;
+    elseif ($roadKm <= 5.0)  $baseFee = 5.50;
+    elseif ($roadKm <= 6.0)  $baseFee = 6.50;
+    elseif ($roadKm <= 7.0)  $baseFee = 7.50;
+    else                     $baseFee = 8.50;
 
-    return ['distance_km' => $roadKm, 'fee' => $fee];
+    $normSpeed = strtolower(trim($speed));
+    if (!in_array($normSpeed, ['slower', 'normal', 'fast'], true)) {
+        $normSpeed = 'normal';
+    }
+
+    if ($normSpeed === 'slower') {
+        $fee = max(1.00, round($baseFee - 1.00, 2));
+        $speedLabel = 'Slower Delivery';
+        $etaLabel = '30–45 mins';
+    } elseif ($normSpeed === 'fast') {
+        $fee = round($baseFee + 2.50, 2);
+        $speedLabel = 'Fast Delivery';
+        $etaLabel = '10–15 mins';
+    } else {
+        $fee = $baseFee;
+        $speedLabel = 'Normal Delivery';
+        $etaLabel = '18–25 mins';
+    }
+
+    return [
+        'distance_km' => $roadKm,
+        'base_fee'    => $baseFee,
+        'fee'         => $fee,
+        'speed'       => $normSpeed,
+        'speed_label' => $speedLabel,
+        'eta_label'   => $etaLabel,
+    ];
 }
 
 // 0. CREATE NEW ORDER (from Student Checkout or Sync)
@@ -235,10 +268,19 @@ if ($action === 'create_order') {
     $vendorPayoutsJson = $_POST['vendor_payouts'] ?? '';
     $userId = is_numeric($postedUserId) ? (int)$postedUserId : (is_numeric($_SESSION['user_id'] ?? null) ? (int)$_SESSION['user_id'] : 1);
 
-    // Server-side enforcement of distance-based delivery fee
+    $deliverySpeed = strtolower(trim((string)($_POST['delivery_speed'] ?? 'normal')));
+    if (!in_array($deliverySpeed, ['slower', 'normal', 'fast'], true)) {
+        $deliverySpeed = 'normal';
+    }
+    $scheduledFor = trim((string)($_POST['scheduled_for'] ?? ''));
+    if (strlen($scheduledFor) > 80) {
+        $scheduledFor = substr($scheduledFor, 0, 80);
+    }
+
+    // Server-side enforcement of distance + speed-based delivery fee
     $distanceKm = 0.0;
     if ($orderType === 'delivery') {
-        $quote = unifood_calculate_delivery_quote($stallLabel, $deliverySpot);
+        $quote = unifood_calculate_delivery_quote($stallLabel, $deliverySpot, $deliverySpeed);
         $deliveryFee = $quote['fee'];
         $distanceKm = $quote['distance_km'];
         if (abs($postedDeliveryFee - $deliveryFee) > 0.001) {
@@ -246,6 +288,7 @@ if ($action === 'create_order') {
         }
     } else {
         $deliveryFee = 0.00;
+        $deliverySpeed = 'pickup';
     }
 
     if ($pdo && $orderCode !== '') {
@@ -411,10 +454,12 @@ if ($action === 'create_order') {
                     INSERT INTO orders (
                         order_code, user_id, seller_id, order_type,
                         delivery_spot, delivery_note, total_amount, delivery_fee,
+                        delivery_speed, scheduled_for,
                         status, payment_method, customer_name, items_summary, stall_label
                     ) VALUES (
                         :code, :uid, :sid, :otype,
                         :spot, :note, :total, :fee,
+                        :dspeed, :sched,
                         'preparing', 'UniFood E-Wallet', :cname, :items, :stall
                     ) RETURNING id
                 ");
@@ -427,6 +472,8 @@ if ($action === 'create_order') {
                     'note' => $deliveryNote,
                     'total' => $totalAmount,
                     'fee' => $orderType === 'delivery' ? $deliveryFee : 0.00,
+                    'dspeed' => $deliverySpeed,
+                    'sched' => $scheduledFor !== '' ? $scheduledFor : null,
                     'cname' => $customerName,
                     'items' => $itemsSummary,
                     'stall' => $stallLabel
@@ -534,10 +581,12 @@ if ($action === 'list') {
                 $isOnline = (bool)($rProfile['is_online'] ?? true);
             }
 
-            // Available jobs: delivery orders not yet claimed by any rider
+            // Available jobs: delivery orders not yet claimed by any rider (Fast Priority shown first!)
             $stmtAvail = $pdo->query("
                 SELECT o.id, o.order_code, o.order_type, o.delivery_spot, o.delivery_note, 
-                       o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee, 
+                       o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee,
+                       COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                       COALESCE(o.scheduled_for, '') AS scheduled_for,
                        o.status, o.payment_method, to_char(o.created_at, 'HH12:MI AM') as placed_at,
                        COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
                        COALESCE(s.campus_location, 'Main Campus') AS campus_location,
@@ -556,7 +605,9 @@ if ($action === 'list') {
             // Active deliveries assigned to this rider
             $stmtActive = $pdo->prepare("
                 SELECT o.id, o.order_code, o.order_type, o.delivery_spot, o.delivery_note, 
-                       o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee, 
+                       o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee,
+                       COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                       COALESCE(o.scheduled_for, '') AS scheduled_for,
                        o.status, o.payment_method, to_char(o.created_at, 'HH12:MI AM') as placed_at,
                        COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
                        COALESCE(s.campus_location, 'Main Campus') AS campus_location,

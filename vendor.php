@@ -1197,12 +1197,20 @@ require_once 'header.php';
                     ? o.items
                     : [{ title: o.items_summary || 'Stall Order', qty: 1, price: Number(o.total_amount || 0), notes: '' }];
                 const foodSub = lineItems.reduce((acc, it) => acc + (Number(it.price || 0) * Number(it.qty || 1)), 0);
+                const spRaw = String(o.delivery_speed || 'normal').toLowerCase();
+                const spLabel = spRaw === 'fast' ? 'Fast Delivery' : (spRaw === 'slower' ? 'Slower Delivery' : 'Normal Delivery');
+                const schedStr = String(o.scheduled_for || '').trim();
+                const timeDisplay = schedStr
+                    ? ('Scheduled: ' + schedStr + (o.order_type === 'delivery' ? (' · ' + spLabel) : ''))
+                    : (o.order_type === 'delivery' ? spLabel : 'Self Pickup');
                 return {
                     code: o.order_code,
                     customer: o.customer_name || 'Campus Student',
                     mode: o.order_type || 'pickup',
                     spot: o.order_type === 'delivery' ? (o.delivery_spot || 'UTeM Campus') : CURRENT_VENDOR_STALL,
-                    time: o.order_type === 'delivery' ? 'Campus Delivery' : 'Self Pickup',
+                    time: timeDisplay,
+                    deliverySpeed: spRaw,
+                    scheduledFor: schedStr,
                     placedAt: o.placed_at || '',
                     status: st,
                     rejectReason: o.reject_reason || '',

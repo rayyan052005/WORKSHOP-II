@@ -21,13 +21,7 @@
             <!-- Pickup Details Box -->
             <div class="pickup-box" id="bag-pickup-panel">
                 <strong>Pickup at <span id="drawer-campus-label">Main Campus · Central food court</span></strong>
-                <span>Choose your pickup time:</span>
-                <select class="pickup-select" id="pickup-time-select">
-                    <option value="ASAP (10–12 mins)">ASAP (10–12 mins)</option>
-                    <option value="12:30 PM (Between lectures)">12:30 PM (Between lectures)</option>
-                    <option value="1:00 PM (Lunch break)">1:00 PM (Lunch break)</option>
-                    <option value="5:00 PM (After class)">5:00 PM (After class)</option>
-                </select>
+                <span>Ready in ~10–12 mins after checkout, or schedule a pickup time below.</span>
             </div>
 
             <!-- Delivery Details Box -->
@@ -48,13 +42,61 @@
                 <div id="delivery-distance-quote" style="margin-top:8px; background:#fffdf9; border:1px solid #e4dccb; border-radius:8px; padding:7px 10px; font-size:11.5px; color:#5b554a;">
                     Distance-based delivery fee calculated automatically.
                 </div>
+
+                <!-- 3 Delivery Speed Options (Slower / Normal / Fast) -->
+                <div style="margin-top:10px;">
+                    <span style="display:block; font-size:11.5px; font-weight:700; color:#1e462c; margin-bottom:6px;">Delivery speed option:</span>
+                    <div id="delivery-speed-picker" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+                        <button type="button" id="speed-opt-slower" onclick="setDeliverySpeed('slower')" style="padding:8px 6px; border-radius:9px; border:1.5px solid #dcd9d0; background:#ffffff; color:#1a1e1b; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                            <span style="font-size:12px; font-weight:700;">Slower</span>
+                            <span style="font-size:10px; color:#616962;">30–45 mins</span>
+                            <span id="speed-fee-slower" style="font-size:11.5px; font-weight:800; color:#1e462c; margin-top:2px;">RM 1.00</span>
+                        </button>
+                        <button type="button" id="speed-opt-normal" onclick="setDeliverySpeed('normal')" style="padding:8px 6px; border-radius:9px; border:1.5px solid #1e462c; background:#edf3ea; color:#1e462c; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                            <span style="font-size:12px; font-weight:700;">Normal</span>
+                            <span style="font-size:10px; color:#4f5f53;">18–25 mins</span>
+                            <span id="speed-fee-normal" style="font-size:11.5px; font-weight:800; color:#1e462c; margin-top:2px;">RM 2.00</span>
+                        </button>
+                        <button type="button" id="speed-opt-fast" onclick="setDeliverySpeed('fast')" style="padding:8px 6px; border-radius:9px; border:1.5px solid #dcd9d0; background:#ffffff; color:#1a1e1b; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:2px; transition:all 0.14s;">
+                            <span style="font-size:12px; font-weight:700;">Fast</span>
+                            <span style="font-size:10px; color:#8c6a27; font-weight:600;">10–15 mins</span>
+                            <span id="speed-fee-fast" style="font-size:11.5px; font-weight:800; color:#8c6a27; margin-top:2px;">RM 4.50</span>
+                        </button>
+                    </div>
+                </div>
+
                 <input type="text" class="delivery-input" id="delivery-note-input" placeholder="Room, floor, or landmark note..." oninput="saveDeliverySpot()">
-                <select class="pickup-select" id="delivery-time-select">
-                    <option value="Standard (18–25 mins)">Standard delivery (18–25 mins)</option>
-                    <option value="12:30 PM (Between lectures)">12:30 PM (Between lectures)</option>
-                    <option value="1:00 PM (Lunch break)">1:00 PM (Lunch break)</option>
-                    <option value="6:30 PM (Dinner drop-off)">6:30 PM (Dinner drop-off)</option>
-                </select>
+            </div>
+
+            <!-- Schedule Order Box (Applies to both Pickup & Delivery) -->
+            <div class="pickup-box" id="bag-schedule-box" style="margin-top:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                    <strong style="margin:0;">Order timing</strong>
+                    <span id="schedule-badge-preview" style="font-size:10.5px; font-weight:700; color:#1e462c; background:#edf3ea; padding:2px 8px; border-radius:999px;">Now (ASAP)</span>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#ebe8df; padding:3px; border-radius:8px; margin-bottom:8px;">
+                    <button type="button" id="sched-tab-now" onclick="setOrderScheduleMode('now')" style="padding:6px 8px; border:none; border-radius:6px; background:#ffffff; color:#1e462c; font-size:11.5px; font-weight:700; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,0.06);">Order Now</button>
+                    <button type="button" id="sched-tab-later" onclick="setOrderScheduleMode('schedule')" style="padding:6px 8px; border:none; border-radius:6px; background:transparent; color:#616962; font-size:11.5px; font-weight:600; cursor:pointer;">Schedule Order</button>
+                </div>
+                <div id="schedule-picker-fields" style="display:none;">
+                    <div style="display:grid; grid-template-columns:1.15fr 1fr; gap:6px; margin-bottom:7px;">
+                        <div>
+                            <label for="schedule-date-input" style="display:block; font-size:10.5px; font-weight:600; color:#5b625c; margin-bottom:3px;">Date</label>
+                            <input type="date" id="schedule-date-input" onchange="updateSchedulePreview()" style="width:100%; height:34px; border:1px solid #d7d5ce; border-radius:7px; padding:0 8px; font-size:12px; background:#ffffff; color:#181b18;">
+                        </div>
+                        <div>
+                            <label for="schedule-time-input" style="display:block; font-size:10.5px; font-weight:600; color:#5b625c; margin-bottom:3px;">Time</label>
+                            <input type="time" id="schedule-time-input" onchange="updateSchedulePreview()" style="width:100%; height:34px; border:1px solid #d7d5ce; border-radius:7px; padding:0 8px; font-size:12px; background:#ffffff; color:#181b18;">
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:6px;">
+                        <button type="button" onclick="pickQuickScheduleTime('12:30')" style="font-size:10.5px; font-weight:600; padding:4px 8px; border-radius:999px; border:1px solid #d7d5ce; background:#ffffff; color:#1e462c; cursor:pointer;">12:30 PM</button>
+                        <button type="button" onclick="pickQuickScheduleTime('13:00')" style="font-size:10.5px; font-weight:600; padding:4px 8px; border-radius:999px; border:1px solid #d7d5ce; background:#ffffff; color:#1e462c; cursor:pointer;">1:00 PM</button>
+                        <button type="button" onclick="pickQuickScheduleTime('17:30')" style="font-size:10.5px; font-weight:600; padding:4px 8px; border-radius:999px; border:1px solid #d7d5ce; background:#ffffff; color:#1e462c; cursor:pointer;">5:30 PM</button>
+                        <button type="button" onclick="pickQuickScheduleTime('19:30')" style="font-size:10.5px; font-weight:600; padding:4px 8px; border-radius:999px; border:1px solid #d7d5ce; background:#ffffff; color:#1e462c; cursor:pointer;">7:30 PM</button>
+                    </div>
+                    <div id="schedule-validation-msg" style="font-size:11px; color:#546056;">Pick a date &amp; time at least 20 mins ahead (up to 7 days).</div>
+                </div>
             </div>
 
             <div id="bag-items-container"></div>

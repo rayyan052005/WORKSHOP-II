@@ -469,7 +469,161 @@ function resolveStallCoords(stallLabel) {
     return { name: 'Cafe Abang Mirul (Main Campus)', ...UTEM_COORDS['Cafe Abang Mirul'] };
 }
 
-function calculateDeliveryQuote(stallLabel, destination) {
+let deliverySpeed = localStorage.getItem('unifood_delivery_speed') || 'normal';
+if (!['slower', 'normal', 'fast'].includes(deliverySpeed)) deliverySpeed = 'normal';
+let orderScheduleMode = 'now';
+
+function getDeliverySpeedMeta(speed) {
+    if (speed === 'slower') return { key: 'slower', label: 'Slower Delivery', shortLabel: 'Slower', eta: '30–45 mins' };
+    if (speed === 'fast')   return { key: 'fast',   label: 'Fast Delivery',   shortLabel: 'Fast',   eta: '10–15 mins' };
+    return { key: 'normal', label: 'Normal Delivery', shortLabel: 'Normal', eta: '18–25 mins' };
+}
+
+function setDeliverySpeed(speed) {
+    if (!['slower', 'normal', 'fast'].includes(speed)) speed = 'normal';
+    deliverySpeed = speed;
+    localStorage.setItem('unifood_delivery_speed', deliverySpeed);
+    updateDeliverySpeedCards();
+    updateBagUI();
+}
+
+function updateDeliverySpeedCards() {
+    ['slower', 'normal', 'fast'].forEach(sp => {
+        const btn = document.getElementById('speed-opt-' + sp);
+        if (!btn) return;
+        if (sp === deliverySpeed) {
+            btn.style.borderColor = sp === 'fast' ? '#8c6a27' : '#1e462c';
+            btn.style.background = sp === 'fast' ? '#fdf6e7' : '#edf3ea';
+            btn.style.color = sp === 'fast' ? '#8c6a27' : '#1e462c';
+        } else {
+            btn.style.borderColor = '#dcd9d0';
+            btn.style.background = '#ffffff';
+            btn.style.color = '#1a1e1b';
+        }
+    });
+}
+
+function initScheduleDefaults() {
+    const dateInp = document.getElementById('schedule-date-input');
+    const timeInp = document.getElementById('schedule-time-input');
+    if (!dateInp || !timeInp) return;
+
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const maxDate = new Date(now.getTime() + 7 * 86400000);
+    const maxStr = `${maxDate.getFullYear()}-${pad(maxDate.getMonth() + 1)}-${pad(maxDate.getDate())}`;
+
+    dateInp.min = todayStr;
+    dateInp.max = maxStr;
+    if (!dateInp.value || dateInp.value < todayStr) dateInp.value = todayStr;
+
+    if (!timeInp.value) {
+        const future = new Date(now.getTime() + 45 * 60000);
+        const mins = Math.ceil(future.getMinutes() / 15) * 15;
+        future.setMinutes(mins, 0, 0);
+        timeInp.value = `${pad(future.getHours())}:${pad(future.getMinutes())}`;
+    }
+    updateSchedulePreview();
+}
+
+function setOrderScheduleMode(mode) {
+    orderScheduleMode = (mode === 'schedule') ? 'schedule' : 'now';
+    const tabNow = document.getElementById('sched-tab-now');
+    const tabLater = document.getElementById('sched-tab-later');
+    const fields = document.getElementById('schedule-picker-fields');
+    if (orderScheduleMode === 'schedule') {
+        if (tabLater) { tabLater.style.background = '#ffffff'; tabLater.style.color = '#1e462c'; tabLater.style.fontWeight = '700'; tabLater.style.boxShadow = '0 1px 2px rgba(0,0,0,0.06)'; }
+        if (tabNow)   { tabNow.style.background = 'transparent'; tabNow.style.color = '#616962'; tabNow.style.fontWeight = '600'; tabNow.style.boxShadow = 'none'; }
+        if (fields) fields.style.display = 'block';
+        initScheduleDefaults();
+    } else {
+        if (tabNow)   { tabNow.style.background = '#ffffff'; tabNow.style.color = '#1e462c'; tabNow.style.fontWeight = '700'; tabNow.style.boxShadow = '0 1px 2px rgba(0,0,0,0.06)'; }
+        if (tabLater) { tabLater.style.background = 'transparent'; tabLater.style.color = '#616962'; tabLater.style.fontWeight = '600'; tabLater.style.boxShadow = 'none'; }
+        if (fields) fields.style.display = 'none';
+    }
+    updateSchedulePreview();
+}
+
+function pickQuickScheduleTime(hhmm) {
+    const dateInp = document.getElementById('schedule-date-input');
+    const timeInp = document.getElementById('schedule-time-input');
+    if (!dateInp || !timeInp) return;
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const [hh, mm] = hhmm.split(':').map(Number);
+    const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0);
+    // If today's slot is already within 20 mins or past, automatically select tomorrow
+    if (candidate.getTime() < now.getTime() + 20 * 60000) {
+        const tom = new Date(now.getTime() + 86400000);
+        dateInp.value = `${tom.getFullYear()}-${pad(tom.getMonth() + 1)}-${pad(tom.getDate())}`;
+    } else {
+        dateInp.value = todayStr;
+    }
+    timeInp.value = hhmm;
+    updateSchedulePreview();
+}
+
+function getValidatedSchedule() {
+    if (orderScheduleMode !== 'schedule') {
+        return { isScheduled: false, valid: true, formatted: '', error: '' };
+    }
+    const dateVal = (document.getElementById('schedule-date-input')?.value || '').trim();
+    const timeVal = (document.getElementById('schedule-time-input')?.value || '').trim();
+    if (!dateVal || !timeVal) {
+        return { isScheduled: true, valid: false, formatted: '', error: 'Please select both date and time for your scheduled order.' };
+    }
+    const dt = new Date(`${dateVal}T${timeVal}:00`);
+    if (isNaN(dt.getTime())) {
+        return { isScheduled: true, valid: false, formatted: '', error: 'Invalid date or time selected.' };
+    }
+    const now = new Date();
+    if (dt.getTime() < now.getTime() + 15 * 60000) {
+        return { isScheduled: true, valid: false, formatted: '', error: 'Please schedule at least 20 minutes from now.' };
+    }
+    const dateLabel = dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
+    const timeLabel = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    return { isScheduled: true, valid: true, formatted: `${dateLabel} · ${timeLabel}`, error: '' };
+}
+
+function updateSchedulePreview() {
+    const badge = document.getElementById('schedule-badge-preview');
+    const msg = document.getElementById('schedule-validation-msg');
+    const res = getValidatedSchedule();
+    if (!res.isScheduled) {
+        if (badge) {
+            const sp = getDeliverySpeedMeta(deliverySpeed);
+            badge.textContent = orderMode === 'delivery' ? `Now (${sp.eta})` : 'Now (ASAP)';
+            badge.style.background = '#edf3ea';
+            badge.style.color = '#1e462c';
+        }
+        return;
+    }
+    if (res.valid) {
+        if (badge) {
+            badge.textContent = res.formatted;
+            badge.style.background = '#fdf6e7';
+            badge.style.color = '#8c6a27';
+        }
+        if (msg) {
+            msg.textContent = `Scheduled for ${res.formatted}. Kitchen & runner will prepare right on time.`;
+            msg.style.color = '#1e462c';
+        }
+    } else {
+        if (badge) {
+            badge.textContent = 'Select valid time';
+            badge.style.background = '#fef3f2';
+            badge.style.color = '#b42318';
+        }
+        if (msg) {
+            msg.textContent = res.error;
+            msg.style.color = '#b42318';
+        }
+    }
+}
+
+function calculateDeliveryQuote(stallLabel, destination, speedOverride) {
     const origin = resolveStallCoords(stallLabel);
     const dest = UTEM_COORDS[destination] || UTEM_COORDS['Kolej Kediaman Satria'];
 
@@ -481,18 +635,38 @@ function calculateDeliveryQuote(stallLabel, destination) {
     const straightKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     const roadKm = Math.max(0.4, Math.round(straightKm * 1.35 * 10) / 10);
 
-    let fee = 2.00;
-    if (roadKm <= 0.5) fee = 2.00;
-    else if (roadKm <= 0.9) fee = 2.50;
-    else if (roadKm <= 1.4) fee = 3.00;
-    else if (roadKm <= 2.0) fee = 3.50;
-    else if (roadKm <= 3.0) fee = 4.00;
-    else if (roadKm <= 5.0) fee = 5.50;
-    else if (roadKm <= 6.0) fee = 6.50;
-    else if (roadKm <= 7.0) fee = 7.50;
-    else fee = 8.50;
+    let baseFee = 2.00;
+    if (roadKm <= 0.5) baseFee = 2.00;
+    else if (roadKm <= 0.9) baseFee = 2.50;
+    else if (roadKm <= 1.4) baseFee = 3.00;
+    else if (roadKm <= 2.0) baseFee = 3.50;
+    else if (roadKm <= 3.0) baseFee = 4.00;
+    else if (roadKm <= 5.0) baseFee = 5.50;
+    else if (roadKm <= 6.0) baseFee = 6.50;
+    else if (roadKm <= 7.0) baseFee = 7.50;
+    else baseFee = 8.50;
 
-    return { originName: origin.name, destination, distanceKm: roadKm, fee };
+    const slowerFee = Math.max(1.00, Number((baseFee - 1.00).toFixed(2)));
+    const normalFee = baseFee;
+    const fastFee   = Number((baseFee + 2.50).toFixed(2));
+
+    const sp = speedOverride || deliverySpeed || 'normal';
+    const meta = getDeliverySpeedMeta(sp);
+    const fee = sp === 'slower' ? slowerFee : (sp === 'fast' ? fastFee : normalFee);
+
+    return {
+        originName: origin.name,
+        destination,
+        distanceKm: roadKm,
+        baseFee,
+        slowerFee,
+        normalFee,
+        fastFee,
+        speed: meta.key,
+        speedLabel: meta.label,
+        eta: meta.eta,
+        fee
+    };
 }
 
 function getPrimaryBagStall() {
@@ -1004,15 +1178,23 @@ function updateBagUI() {
 
     const total = Math.max(0, subtotal - discount - promoDiscount + deliveryFee);
 
-    // Update dynamic delivery quote info in bag drawer & tab
+    // Update dynamic delivery quote info in bag drawer, 3 speed cards, & tab
     const tabDeliv = document.getElementById('drawer-tab-delivery');
     if (tabDeliv) {
         tabDeliv.textContent = `Delivery (+RM ${deliveryQuote.fee.toFixed(2)})`;
     }
     const quoteBox = document.getElementById('delivery-distance-quote');
     if (quoteBox) {
-        quoteBox.innerHTML = `Distance: <strong>${deliveryQuote.distanceKm.toFixed(1)} km</strong> (${deliveryQuote.originName} → ${deliveryQuote.destination}) · Fee: <strong style="color:#1e462c;">RM ${deliveryQuote.fee.toFixed(2)}</strong>`;
+        quoteBox.innerHTML = `Distance: <strong>${deliveryQuote.distanceKm.toFixed(1)} km</strong> (${deliveryQuote.originName} → ${deliveryQuote.destination}) · <strong>${deliveryQuote.speedLabel}</strong>: <strong style="color:#1e462c;">RM ${deliveryQuote.fee.toFixed(2)}</strong>`;
     }
+    const elSlower = document.getElementById('speed-fee-slower');
+    const elNormal = document.getElementById('speed-fee-normal');
+    const elFast   = document.getElementById('speed-fee-fast');
+    if (elSlower) elSlower.textContent = `RM ${deliveryQuote.slowerFee.toFixed(2)}`;
+    if (elNormal) elNormal.textContent = `RM ${deliveryQuote.normalFee.toFixed(2)}`;
+    if (elFast)   elFast.textContent   = `RM ${deliveryQuote.fastFee.toFixed(2)}`;
+    updateDeliverySpeedCards();
+    updateSchedulePreview();
 
     const subtotalEl = document.getElementById('summary-subtotal');
     const ecoRowEl = document.getElementById('summary-eco-row');
@@ -1035,7 +1217,7 @@ function updateBagUI() {
 
     if (feeLabelEl && feeValEl) {
         if (orderMode === 'delivery') {
-            feeLabelEl.textContent = `Delivery fee (${deliveryQuote.distanceKm.toFixed(1)} km)`;
+            feeLabelEl.textContent = `${deliveryQuote.speedLabel} (${deliveryQuote.distanceKm.toFixed(1)} km)`;
             feeValEl.textContent = `RM ${deliveryQuote.fee.toFixed(2)}`;
             feeValEl.style.color = '#181b18';
         } else {
@@ -1172,15 +1354,19 @@ async function placeOrder() {
     const ecoDiscount = ecoApplied ? 0.50 : 0;
     const promoDiscount = window.appliedPromo ? Math.min(Math.max(0, subtotal - ecoDiscount), Number(window.appliedPromo.discount_value || 0)) : 0;
     const discount = ecoDiscount + promoDiscount;
-    const deliveryQuote = calculateDeliveryQuote(primaryStall, deliverySpot || 'Kolej Kediaman Satria');
+    const schedCheck = getValidatedSchedule();
+    if (schedCheck.isScheduled && !schedCheck.valid) {
+        showToast(schedCheck.error || 'Please pick a valid future date & time.', null);
+        return;
+    }
+
+    const deliveryQuote = calculateDeliveryQuote(primaryStall, deliverySpot || 'Kolej Kediaman Satria', deliverySpeed);
     const deliveryFee = (orderMode === 'delivery') ? deliveryQuote.fee : 0;
     const total = Math.max(0, subtotal - discount + deliveryFee);
 
-    const pickupTimeSelect = document.getElementById('pickup-time-select');
-    const deliveryTimeSelect = document.getElementById('delivery-time-select');
-    const timeSlot = orderMode === 'delivery'
-        ? (deliveryTimeSelect ? deliveryTimeSelect.value : 'Standard (18–25 mins)')
-        : (pickupTimeSelect ? pickupTimeSelect.value : 'ASAP (10–12 mins)');
+    const timeSlot = schedCheck.isScheduled
+        ? `Scheduled: ${schedCheck.formatted}`
+        : (orderMode === 'delivery' ? `${deliveryQuote.speedLabel} (${deliveryQuote.eta})` : 'ASAP (10–12 mins)');
 
     const code = 'UF-' + Math.floor(100 + Math.random() * 900);
     const itemsSummary = items.map(i => `${i.qty}x ${i.title}`).join(', ');
@@ -1212,6 +1398,8 @@ async function placeOrder() {
         fd.append('delivery_note', deliveryNote || '');
         fd.append('total_amount', total.toFixed(2));
         fd.append('delivery_fee', (orderMode === 'delivery' ? deliveryFee : 0).toFixed(2));
+        fd.append('delivery_speed', orderMode === 'delivery' ? deliverySpeed : 'pickup');
+        fd.append('scheduled_for', schedCheck.isScheduled ? schedCheck.formatted : '');
         fd.append('customer_name', CURRENT_USER_NAME);
         fd.append('student_user_id', CURRENT_USER_ID);
         fd.append('items_summary', itemsSummary);
@@ -1260,6 +1448,8 @@ async function placeOrder() {
         court: primaryStall,
         deliverySpot: orderMode === 'delivery' ? deliverySpot : null,
         deliveryNote: orderMode === 'delivery' ? deliveryNote : '',
+        deliverySpeed: orderMode === 'delivery' ? deliverySpeed : 'pickup',
+        scheduledFor: schedCheck.isScheduled ? schedCheck.formatted : '',
         deliveryFee,
         pickupTime: timeSlot,
         eco: ecoApplied,
@@ -1332,11 +1522,16 @@ async function syncMyOrdersFromServer() {
                 existing.status = mappedStatus;
                 existing.dbStatus = dbOrd.status;
                 existing.rejectReason = dbOrd.reject_reason || existing.rejectReason || '';
+                existing.deliverySpeed = dbOrd.delivery_speed || existing.deliverySpeed || 'normal';
+                existing.scheduledFor = dbOrd.scheduled_for || existing.scheduledFor || '';
+                if (existing.scheduledFor) existing.pickupTime = 'Scheduled: ' + existing.scheduledFor;
                 existing.sellerId = dbOrd.seller_id ? parseInt(dbOrd.seller_id, 10) : existing.sellerId;
                 existing.riderId = dbOrd.rider_id ? parseInt(dbOrd.rider_id, 10) : existing.riderId;
                 existing.riderName = dbOrd.rider_name || existing.riderName || 'Campus Runner';
                 if (parsedItems.length) existing.items = parsedItems;
             } else {
+                const spMeta = getDeliverySpeedMeta(dbOrd.delivery_speed || 'normal');
+                const schedTxt = dbOrd.scheduled_for || '';
                 orders.push({
                     code: dbOrd.order_code,
                     userId: CURRENT_USER_ID,
@@ -1349,8 +1544,10 @@ async function syncMyOrdersFromServer() {
                     riderName: dbOrd.rider_name || 'Campus Runner',
                     deliverySpot: dbOrd.delivery_spot || '',
                     deliveryNote: dbOrd.delivery_note || '',
+                    deliverySpeed: dbOrd.delivery_speed || 'normal',
+                    scheduledFor: schedTxt,
                     deliveryFee: parseFloat(dbOrd.delivery_fee) || 0,
-                    pickupTime: mode === 'delivery' ? 'Campus Delivery' : 'Self Pickup',
+                    pickupTime: schedTxt ? ('Scheduled: ' + schedTxt) : (mode === 'delivery' ? `${spMeta.label} (${spMeta.eta})` : 'Self Pickup'),
                     eco: false,
                     items: parsedItems,
                     itemsSummary: dbOrd.items_summary || '',
@@ -1464,11 +1661,19 @@ function renderOrders() {
         const safeFirstDish = String(primaryItem.title || 'Menu Item').replace(/'/g, "\\'");
         const stepperHtml = buildOrderProgressStepper(o, isDelivery, isCompleted, isCancelled);
 
+        const spMeta = getDeliverySpeedMeta(o.deliverySpeed || 'normal');
+        const speedPill = isDelivery
+            ? `<span style="display:inline-block; margin-left:6px; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; background:${spMeta.key === 'fast' ? '#fdf6e7' : (spMeta.key === 'slower' ? '#eef3ef' : '#f3f1eb')}; color:${spMeta.key === 'fast' ? '#8c6a27' : '#1e462c'}; border:1px solid ${spMeta.key === 'fast' ? '#e6d3a7' : '#d6dfd4'};">${spMeta.label}</span>`
+            : '';
+        const schedPill = o.scheduledFor
+            ? `<span style="display:inline-block; margin-left:6px; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; background:#f5eedc; color:#8c6a27; border:1px solid #dfd3b8;">Scheduled: ${String(o.scheduledFor).replace(/</g, '&lt;')}</span>`
+            : '';
+
         return `
             <div class="order-card">
                 <div class="order-card-head">
                     <div>
-                        <span class="order-code-badge">${badgeLabel}</span>
+                        <span class="order-code-badge">${badgeLabel}</span>${speedPill}${schedPill}
                         <span style="font-size:12px; color:#616962; margin-left:10px;">Ordered at ${o.createdAt} · ${o.customerName || CURRENT_USER_NAME}</span>
                         <div style="font-size:12.5px; color:#3b443d; margin-top:8px;">${locationInfo}</div>
                     </div>
@@ -1495,12 +1700,12 @@ function renderOrders() {
                         </div>
                         `;
                     }).join('')}
-                    ${isDelivery ? `<div class="order-item-line" style="color:#556057; font-size:12px;"><span>Campus runner delivery fee</span><span>${o.deliveryFee > 0 ? 'RM ' + o.deliveryFee.toFixed(2) : 'Free'}</span></div>` : ''}
+                    ${isDelivery ? `<div class="order-item-line" style="color:#556057; font-size:12px;"><span>${spMeta.label} fee</span><span>${o.deliveryFee > 0 ? 'RM ' + o.deliveryFee.toFixed(2) : 'Free'}</span></div>` : ''}
                     ${o.eco ? `<div class="order-item-line" style="color:#1e462c; font-size:12px;"><span>Own container discount</span><span>-RM 0.50</span></div>` : ''}
                 </div>
                 <div class="order-card-foot">
                     <div>
-                        <span style="font-size:12px; color:#616962;">${isDelivery ? 'Estimated arrival' : 'Pickup window'}: <strong>${o.pickupTime}</strong></span>
+                        <span style="font-size:12px; color:#616962;">${o.scheduledFor ? 'Scheduled time' : (isDelivery ? 'Estimated arrival' : 'Pickup window')}: <strong>${o.scheduledFor || o.pickupTime}</strong></span>
                         <div style="font-size:15px; font-weight:700; color:var(--forest); margin-top:2px;">Total Paid: RM ${o.total.toFixed(2)}</div>
                     </div>
                     <div class="order-actions" style="flex-wrap:wrap; align-items:center;">

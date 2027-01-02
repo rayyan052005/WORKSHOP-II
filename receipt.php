@@ -39,9 +39,15 @@ if ($orderCode === '') {
         ]);
         unifood_ensure_commission_schema($pdo);
 
+        $pdo->exec("
+            ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_speed VARCHAR(20) DEFAULT 'normal';
+            ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_for VARCHAR(80) DEFAULT NULL;
+        ");
         $st = $pdo->prepare("
             SELECT o.id, o.order_code, o.user_id, o.seller_id, o.rider_id,
                    o.order_type, o.delivery_spot, o.delivery_note,
+                   COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                   COALESCE(o.scheduled_for, '') AS scheduled_for,
                    COALESCE(o.total_amount, 0.00) AS total_amount,
                    COALESCE(o.delivery_fee, 0.00) AS delivery_fee,
                    COALESCE(o.platform_commission, 0.00) AS platform_commission,
@@ -546,8 +552,15 @@ if ($order) {
                     <div class="primary-val"><?= htmlspecialchars($order['customer_name'], ENT_QUOTES, 'UTF-8') ?></div>
                     <p>
                         <strong>Mode:</strong> <?= $isDelivery ? 'Campus Runner Delivery' : 'Self-Pickup at Counter' ?><br>
-                        <?php if ($isDelivery): ?>
+                        <?php if ($isDelivery):
+                            $spRaw = strtolower((string)($order['delivery_speed'] ?? 'normal'));
+                            $spLabel = $spRaw === 'fast' ? 'Fast Delivery (10–15 mins)' : ($spRaw === 'slower' ? 'Slower Delivery (30–45 mins)' : 'Normal Delivery (18–25 mins)');
+                        ?>
+                            <strong>Speed:</strong> <?= htmlspecialchars($spLabel, ENT_QUOTES, 'UTF-8') ?><br>
                             <strong>Drop-off:</strong> <?= htmlspecialchars($order['delivery_spot'] ?: 'UTeM Campus', ENT_QUOTES, 'UTF-8') ?><br>
+                            <?php if (!empty($order['scheduled_for'])): ?>
+                                <strong>Scheduled:</strong> <?= htmlspecialchars($order['scheduled_for'], ENT_QUOTES, 'UTF-8') ?><br>
+                            <?php endif; ?>
                             <?php if (!empty($order['delivery_note'])): ?>
                                 <strong>Note:</strong> <?= htmlspecialchars($order['delivery_note'], ENT_QUOTES, 'UTF-8') ?><br>
                             <?php endif; ?>
@@ -556,6 +569,9 @@ if ($order) {
                             <?php endif; ?>
                         <?php else: ?>
                             <strong>Collect at:</strong> <?= htmlspecialchars($order['stall_name'], ENT_QUOTES, 'UTF-8') ?> Counter
+                            <?php if (!empty($order['scheduled_for'])): ?>
+                                <br><strong>Scheduled:</strong> <?= htmlspecialchars($order['scheduled_for'], ENT_QUOTES, 'UTF-8') ?>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </p>
                 </div>

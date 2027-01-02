@@ -33,12 +33,18 @@ $action = trim((string)($_REQUEST['action'] ?? 'get_orders'));
 // 1. LIVE VENDOR ORDERS POLLING (powers real-time new order sound alert + queue sync)
 if ($action === 'get_orders') {
     try {
+        $pdo->exec("
+            ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_speed VARCHAR(20) DEFAULT 'normal';
+            ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_for VARCHAR(80) DEFAULT NULL;
+        ");
         $st = $pdo->prepare("
             SELECT o.id, o.order_code, o.user_id, o.seller_id, o.order_type,
                    COALESCE(o.delivery_spot, 'Counter Pickup') AS delivery_spot,
                    COALESCE(o.delivery_note, '') AS delivery_note,
                    COALESCE(o.total_amount, 0.00) AS total_amount,
                    COALESCE(o.delivery_fee, 0.00) AS delivery_fee,
+                   COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                   COALESCE(o.scheduled_for, '') AS scheduled_for,
                    COALESCE(o.status, 'preparing') AS status,
                    COALESCE(o.reject_reason, '') AS reject_reason,
                    COALESCE(o.customer_name, u.full_name, 'Campus Student') AS customer_name,
