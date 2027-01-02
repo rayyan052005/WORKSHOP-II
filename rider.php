@@ -973,20 +973,29 @@ require_once 'header.php';
                 const schedBadge = job.scheduledFor
                     ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f5eedc; color:#8c6a27;">Scheduled: ${String(job.scheduledFor).replace(/</g, '&lt;')}</span>`
                     : '';
+                const distToVendorText = (job.distanceToVendorKm !== undefined && job.distanceToVendorKm !== null)
+                    ? `${Number(job.distanceToVendorKm).toFixed(1)} km from vendor`
+                    : '';
+                const prioBadge = job.isPriorityRider
+                    ? `<span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:#1e462c; color:#f4dfab;">★ NEAREST RIDER PRIORITY</span>`
+                    : (job.priorityLockedOther
+                        ? `<span style="font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#fef3f2; color:#b42318;">Nearest Rider First (${job.priorityWaitSecs}s)</span>`
+                        : '');
                 return `
-                <div class="job-card">
+                <div class="job-card" style="${job.isPriorityRider ? 'border-color:#c6a052; box-shadow:0 8px 24px rgba(30,70,44,0.10);' : ''}">
                     <div>
                         <div class="job-card-top">
                             <div>
                                 <div class="job-code" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                                     <span>🛵 Order #${job.code}</span>
+                                    ${prioBadge}
                                     ${spBadge}
                                     ${schedBadge}
                                     <span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:${isReadyForPickup ? '#e8f4e6' : '#fff3e6'}; color:${isReadyForPickup ? '#1e5a2c' : '#b84918'};">
                                         ${isReadyForPickup ? '⚡ READY FOR PICKUP' : '🍳 VENDOR PREPARING'}
                                     </span>
                                 </div>
-                                <div class="job-placed">Placed at ${job.placedAt} · ${isReadyForPickup ? 'Meal packed & ready at counter' : 'Waiting for vendor to mark as Ready'}</div>
+                                <div class="job-placed">Placed at ${job.placedAt}${distToVendorText ? ` · <strong style="color:#1e462c;">${distToVendorText}</strong>` : ''} · ${isReadyForPickup ? 'Meal packed & ready at counter' : 'Waiting for vendor to mark as Ready'}</div>
                             </div>
                             <span class="payout-tag">+RM ${Number(job.fee).toFixed(2)} Fee</span>
                         </div>
@@ -1011,6 +1020,7 @@ require_once 'header.php';
                         </div>
 
                         ${job.note ? `<div class="package-note">💬 <strong>Customer Note:</strong> "${job.note}"</div>` : ''}
+                        ${job.priorityLockedOther ? `<div style="margin-top:8px; font-size:11.5px; font-weight:600; color:#8c6a27; background:#fdf6e7; border:1px solid #e6d3a7; border-radius:8px; padding:7px 10px;">Priority offered to nearest rider (<strong>${String(job.nearestRiderName || 'Nearby Rider').replace(/</g, '&lt;')}</strong>, ${Number(job.nearestDistanceKm || 0).toFixed(1)} km from vendor). Opens to you in ${job.priorityWaitSecs}s if unclaimed.</div>` : ''}
                     </div>
 
                     <div class="job-actions-row">
@@ -1020,11 +1030,15 @@ require_once 'header.php';
                         <button type="button" class="btn-action-outline" onclick="openOrderChatModal('${job.code}', '${job.customer}', 'rider')" style="border-color:#b8d8b2; color:#1e5a2c; background:#f2f9f0;">
                             💬 Chat
                         </button>
-                        ${isReadyForPickup ? `
+                        ${isReadyForPickup ? (job.priorityLockedOther ? `
+                            <button type="button" class="btn-action-primary" disabled style="background:#8a8274; cursor:not-allowed; opacity:0.8;">
+                                Priority for Nearest Rider (${job.priorityWaitSecs}s)
+                            </button>
+                        ` : `
                             <button type="button" class="btn-action-primary" onclick="acceptDeliveryJob(${idx})">
                                 Accept & Pick Up (+RM ${Number(job.fee).toFixed(2)}) 🛵
                             </button>
-                        ` : `
+                        `) : `
                             <button type="button" class="btn-action-primary" disabled style="background:#95a397; cursor:not-allowed; opacity:0.75;" title="Wait for the vendor to mark this order as Ready">
                                 ⏳ Waiting for Vendor Ready...
                             </button>
@@ -1365,6 +1379,12 @@ require_once 'header.php';
                         scheduledFor: j.scheduled_for || '',
                         customerLat: j.customer_lat !== null && j.customer_lat !== undefined ? parseFloat(j.customer_lat) : null,
                         customerLng: j.customer_lng !== null && j.customer_lng !== undefined ? parseFloat(j.customer_lng) : null,
+                        distanceToVendorKm: j.distance_to_vendor_km !== undefined ? parseFloat(j.distance_to_vendor_km) : null,
+                        isPriorityRider: Boolean(j.is_priority_rider),
+                        priorityLockedOther: Boolean(j.priority_locked_other),
+                        priorityWaitSecs: parseInt(j.priority_wait_secs || 0, 10),
+                        nearestRiderName: j.nearest_rider_name || '',
+                        nearestDistanceKm: j.nearest_distance_km !== undefined ? parseFloat(j.nearest_distance_km) : null,
                         estTime: j.scheduled_for ? ('Scheduled: ' + j.scheduled_for) : estBySpeed,
                         placedAt: j.placed_at || 'Just now',
                         status: st
@@ -1436,17 +1456,19 @@ require_once 'header.php';
 
     function syncRiderGpsBroadcaster() {
         const hasTransit = activeDeliveries.some(d => d.status === 'delivering');
-        if (!hasTransit) {
+        const shouldTrack = isOnline || hasTransit;
+        if (!shouldTrack) {
             if (riderGpsWatchId !== null && navigator.geolocation) {
                 navigator.geolocation.clearWatch(riderGpsWatchId);
                 riderGpsWatchId = null;
             }
             return;
         }
+        const minIntervalMs = hasTransit ? 5000 : 15000;
         if (riderGpsWatchId === null && navigator.geolocation) {
             riderGpsWatchId = navigator.geolocation.watchPosition((pos) => {
                 const now = Date.now();
-                if (now - lastRiderGpsSentMs < 5000) return;
+                if (now - lastRiderGpsSentMs < minIntervalMs) return;
                 lastRiderGpsSentMs = now;
                 pushRiderCoordinates(pos.coords.latitude, pos.coords.longitude, '');
             }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });

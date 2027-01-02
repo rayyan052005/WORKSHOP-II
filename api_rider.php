@@ -25,6 +25,8 @@ try {
         ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_lat DOUBLE PRECISION DEFAULT NULL;
         ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_lng DOUBLE PRECISION DEFAULT NULL;
         ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_loc_updated_at TIMESTAMP DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS priority_rider_id INTEGER DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS priority_expires_at TIMESTAMP DEFAULT NULL;
         ALTER TABLE riders ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION DEFAULT NULL;
         ALTER TABLE riders ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION DEFAULT NULL;
         ALTER TABLE riders ADD COLUMN IF NOT EXISTS loc_updated_at TIMESTAMP DEFAULT NULL;
@@ -256,6 +258,85 @@ function unifood_calculate_delivery_quote(string $stallLabel, string $destinatio
         'origin'      => $origin,
         'dest'        => $dest,
     ];
+}
+
+function unifood_haversine_road_km(float $lat1, float $lng1, float $lat2, float $lng2): float {
+    $dLat = deg2rad($lat2 - $lat1);
+    $dLng = deg2rad($lng2 - $lng1);
+    $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+    $straight = 2 * 6371 * atan2(sqrt($a), sqrt(1 - $a));
+    return max(0.1, round($straight * 1.35, 2));
+}
+
+function unifood_resolve_rider_coords(array $riderRow): array {
+    if (isset($riderRow['current_lat'], $riderRow['current_lng'])
+        && is_numeric($riderRow['current_lat']) && is_numeric($riderRow['current_lng'])
+        && abs((float)$riderRow['current_lat']) > 0.01 && abs((float)$riderRow['current_lng']) > 0.01) {
+        return ['lat' => (float)$riderRow['current_lat'], 'lng' => (float)$riderRow['current_lng'], 'has_gps' => true];
+    }
+    $z = strtolower(trim((string)($riderRow['current_zone'] ?? '')));
+    if (strpos($z, 'buaya') !== false || strpos($z, 'ayer keroh') !== false) return ['lat' => 2.2755, 'lng' => 102.2975, 'has_gps' => false];
+    if (strpos($z, 'durian tunggal') !== false || strpos($z, 'zus') !== false) return ['lat' => 2.3125, 'lng' => 102.2830, 'has_gps' => false];
+    if (strpos($z, 'lestari') !== false) return ['lat' => 2.3155, 'lng' => 102.3350, 'has_gps' => false];
+    if (strpos($z, 'satria') !== false) return ['lat' => 2.3090, 'lng' => 102.3135, 'has_gps' => false];
+    if (strpos($z, 'engineer') !== false || strpos($z, 'fke') !== false || strpos($z, 'baek') !== false) return ['lat' => 2.3112, 'lng' => 102.3270, 'has_gps' => false];
+    if (strpos($z, 'jazari') !== false || strpos($z, 'ftmk') !== false) return ['lat' => 2.3145, 'lng' => 102.3218, 'has_gps' => false];
+    return ['lat' => 2.3138, 'lng' => 102.3210, 'has_gps' => false]; // Main Campus KDK hub
+}
+
+function unifood_rank_online_riders_for_stall(PDO $pdo, string $stallLabel): array {
+    $q = unifood_calculate_delivery_quote($stallLabel, 'Kolej Kediaman Satria', 'normal');
+    $vendorLat = $q['origin']['lat'];
+    $vendorLng = $q['origin']['lng'];
+
+    $riders = $pdo->query("
+        SELECT id, COALESCE(rider_name, 'Campus Runner') AS rider_name,
+               COALESCE(is_online, true) AS is_online,
+               COALESCE(current_zone, 'Main Campus') AS current_zone,
+               current_lat, current_lng,
+               (SELECT COUNT(*) FROM orders o WHERE o.rider_id = riders.id AND o.status IN ('delivering', 'ready')) AS active_jobs
+        FROM riders
+        WHERE COALESCE(is_online, true) = true
+    ")->fetchAll();
+
+    $ranked = [];
+    foreach ($riders as $r) {
+        $rc = unifood_resolve_rider_coords($r);
+        $dist = unifood_haversine_road_km($rc['lat'], $rc['lng'], $vendorLat, $vendorLng);
+        $ranked[] = [
+            'id'           => (int)$r['id'],
+            'rider_name'   => (string)$r['rider_name'],
+            'distance_km'  => $dist,
+            'active_jobs'  => (int)$r['active_jobs'],
+            'has_live_gps' => $rc['has_gps'],
+        ];
+    }
+
+    // Nearest to vendor FIRST (tie-break by fewest active jobs, then ID)
+    usort($ranked, function ($a, $b) {
+        if (abs($a['distance_km'] - $b['distance_km']) > 0.02) {
+            return $a['distance_km'] <=> $b['distance_km'];
+        }
+        if ($a['active_jobs'] !== $b['active_jobs']) {
+            return $a['active_jobs'] <=> $b['active_jobs'];
+        }
+        return $a['id'] <=> $b['id'];
+    });
+    return $ranked;
+}
+
+function unifood_assign_nearest_priority_rider(PDO $pdo, string $orderCode, string $stallLabel, int $windowSecs = 90): ?array {
+    $ranked = unifood_rank_online_riders_for_stall($pdo, $stallLabel);
+    if (empty($ranked)) return null;
+    $nearest = $ranked[0];
+    $st = $pdo->prepare("
+        UPDATE orders
+        SET priority_rider_id = :prid,
+            priority_expires_at = NOW() + (:secs || ' seconds')::interval
+        WHERE order_code = :code AND order_type = 'delivery' AND (rider_id IS NULL OR rider_id = 0)
+    ");
+    $st->execute(['prid' => $nearest['id'], 'secs' => $windowSecs, 'code' => $orderCode]);
+    return $nearest;
 }
 
 // 0. CREATE NEW ORDER (from Student Checkout or Sync)
@@ -502,6 +583,13 @@ if ($action === 'create_order') {
                 ]);
                 $newId = $stmtIns->fetchColumn();
 
+                // Assign nearest online rider as priority for this delivery order
+                if ($orderType === 'delivery' && !$isBackfill) {
+                    try {
+                        unifood_assign_nearest_priority_rider($pdo, $orderCode, $stallLabel, 90);
+                    } catch (Throwable $pe) {}
+                }
+
                 // 3. Persist normalized line items into `order_items` table
                 $orderItemsRaw = $_POST['order_items'] ?? '';
                 $orderItemsArr = is_string($orderItemsRaw) && $orderItemsRaw !== '' ? json_decode($orderItemsRaw, true) : [];
@@ -603,13 +691,15 @@ if ($action === 'list') {
                 $isOnline = (bool)($rProfile['is_online'] ?? true);
             }
 
-            // Available jobs: delivery orders not yet claimed by any rider (Fast Priority shown first!)
+            // Available jobs: delivery orders not yet claimed by any rider (Prioritized by nearest rider to vendor!)
             $stmtAvail = $pdo->query("
                 SELECT o.id, o.order_code, o.order_type, o.delivery_spot, o.delivery_note, 
                        o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee,
                        COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
                        COALESCE(o.scheduled_for, '') AS scheduled_for,
                        o.customer_lat, o.customer_lng,
+                       o.priority_rider_id,
+                       EXTRACT(EPOCH FROM (o.priority_expires_at - NOW()))::int AS priority_secs_left,
                        o.status, o.payment_method, to_char(o.created_at, 'HH12:MI AM') as placed_at,
                        COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
                        COALESCE(s.campus_location, 'Main Campus') AS campus_location,
@@ -624,6 +714,62 @@ if ($action === 'list') {
                 ORDER BY o.id DESC
             ");
             $availableJobs = $stmtAvail->fetchAll();
+
+            // Enrich every available job with real-time distance to vendor & nearest-rider priority ranking
+            $myRiderRow = $pdo->prepare('SELECT id, current_zone, current_lat, current_lng FROM riders WHERE id = :rid OR user_id = :rid LIMIT 1');
+            $myRiderRow->execute(['rid' => $riderId]);
+            $myRiderData = $myRiderRow->fetch() ?: ['id' => $riderId, 'current_zone' => 'Main Campus'];
+            $myCoords = unifood_resolve_rider_coords($myRiderData);
+
+            foreach ($availableJobs as &$job) {
+                $ranked = unifood_rank_online_riders_for_stall($pdo, (string)$job['stall_name']);
+                $qJob = unifood_calculate_delivery_quote((string)$job['stall_name'], (string)($job['delivery_spot'] ?: 'Kolej Kediaman Satria'), (string)($job['delivery_speed'] ?: 'normal'));
+                $myDist = unifood_haversine_road_km($myCoords['lat'], $myCoords['lng'], $qJob['origin']['lat'], $qJob['origin']['lng']);
+
+                $nearest = !empty($ranked) ? $ranked[0] : ['id' => $riderId, 'rider_name' => 'You', 'distance_km' => $myDist];
+                $myRank = count($ranked) + 1;
+                foreach ($ranked as $rIdx => $rr) {
+                    if ((int)$rr['id'] === $riderId) {
+                        $myRank = $rIdx + 1;
+                        $myDist = $rr['distance_km'];
+                        break;
+                    }
+                }
+
+                $storedPrioId = !empty($job['priority_rider_id']) ? (int)$job['priority_rider_id'] : (int)$nearest['id'];
+                $secsLeft = isset($job['priority_secs_left']) ? max(0, (int)$job['priority_secs_left']) : 0;
+                $isNearest = ((int)$nearest['id'] === $riderId) || ($storedPrioId === $riderId && $secsLeft > 0);
+                // Priority lock applies only while window is active AND another online rider is closer to the vendor
+                $prioOnline = false;
+                foreach ($ranked as $rr) {
+                    if ((int)$rr['id'] === $storedPrioId) { $prioOnline = true; break; }
+                }
+                $lockedForOther = (!$isNearest && $prioOnline && $secsLeft > 0 && count($ranked) > 1);
+
+                $job['distance_to_vendor_km']   = $myDist;
+                $job['rider_rank']              = $myRank;
+                $job['nearest_rider_id']        = (int)$nearest['id'];
+                $job['nearest_rider_name']      = (string)$nearest['rider_name'];
+                $job['nearest_distance_km']     = (float)$nearest['distance_km'];
+                $job['is_priority_rider']       = $isNearest;
+                $job['priority_locked_other']   = $lockedForOther;
+                $job['priority_wait_secs']      = $lockedForOther ? $secsLeft : 0;
+            }
+            unset($job);
+
+            // Sort available jobs: Priority nearest-to-you FIRST -> Closest to vendor -> Fast speed -> Latest order
+            usort($availableJobs, function ($a, $b) {
+                $pa = !empty($a['is_priority_rider']) ? 0 : (!empty($a['priority_locked_other']) ? 2 : 1);
+                $pb = !empty($b['is_priority_rider']) ? 0 : (!empty($b['priority_locked_other']) ? 2 : 1);
+                if ($pa !== $pb) return $pa <=> $pb;
+                if (abs((float)$a['distance_to_vendor_km'] - (float)$b['distance_to_vendor_km']) > 0.05) {
+                    return (float)$a['distance_to_vendor_km'] <=> (float)$b['distance_to_vendor_km'];
+                }
+                $fa = (strtolower((string)$a['delivery_speed']) === 'fast') ? 0 : 1;
+                $fb = (strtolower((string)$b['delivery_speed']) === 'fast') ? 0 : 1;
+                if ($fa !== $fb) return $fa <=> $fb;
+                return (int)$b['id'] <=> (int)$a['id'];
+            });
 
             // Active deliveries assigned to this rider
             $stmtActive = $pdo->prepare("
@@ -692,6 +838,14 @@ if ($action === 'vendor_status') {
         try {
             $stmt = $pdo->prepare('UPDATE orders SET status = :st WHERE order_code = :code');
             $stmt->execute(['st' => $newStatus, 'code' => $orderCode]);
+            $priorityRider = null;
+            if (strtolower($newStatus) === 'ready') {
+                // Fresh 90-second priority window for the online rider nearest to this vendor!
+                $stInfo = $pdo->prepare("SELECT COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name FROM orders o LEFT JOIN sellers s ON o.seller_id = s.id WHERE o.order_code = :c LIMIT 1");
+                $stInfo->execute(['c' => $orderCode]);
+                $stLbl = (string)($stInfo->fetchColumn() ?: 'Cafe Abang Mirul');
+                $priorityRider = unifood_assign_nearest_priority_rider($pdo, $orderCode, $stLbl, 90);
+            }
             $commRes = null;
             if (in_array(strtolower($newStatus), ['completed', 'delivered'], true)) {
                 $commRes = unifood_apply_order_commission($pdo, $orderCode);
@@ -700,6 +854,7 @@ if ($action === 'vendor_status') {
                 'success' => true,
                 'order_code' => $orderCode,
                 'status' => $newStatus,
+                'priority_rider' => $priorityRider,
                 'platform_commission' => $commRes['total_commission'] ?? 0.00
             ]);
             exit;
@@ -720,7 +875,15 @@ if ($action === 'accept') {
 
     if ($pdo && ($orderCode !== '' || $orderId > 0)) {
         try {
-            $stmtChk = $pdo->prepare('SELECT status FROM orders WHERE (order_code = :code OR id = :id) LIMIT 1');
+            $stmtChk = $pdo->prepare("
+                SELECT o.status, o.priority_rider_id,
+                       EXTRACT(EPOCH FROM (o.priority_expires_at - NOW()))::int AS priority_secs_left,
+                       COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name
+                FROM orders o
+                LEFT JOIN sellers s ON o.seller_id = s.id
+                WHERE (o.order_code = :code OR o.id = :id)
+                LIMIT 1
+            ");
             $stmtChk->execute(['code' => $orderCode, 'id' => $orderId]);
             $ordRow = $stmtChk->fetch();
             if ($ordRow && $ordRow['status'] !== 'ready') {
@@ -729,6 +892,29 @@ if ($action === 'accept') {
                     'error' => 'Vendor has not marked this order as Ready yet! Please wait for the stall to finish preparing the meal.'
                 ]);
                 exit;
+            }
+
+            // Enforce Nearest-Rider Priority Window (90s head-start for the closest online rider to vendor)
+            $sessRoleAcc = strtolower(trim((string)($_SESSION['role'] ?? '')));
+            if ($ordRow && !in_array($sessRoleAcc, ['admin', 'superadmin'], true)) {
+                $prioId = (int)($ordRow['priority_rider_id'] ?? 0);
+                $secsLeft = max(0, (int)($ordRow['priority_secs_left'] ?? 0));
+                if ($prioId > 0 && $prioId !== $riderId && $secsLeft > 0) {
+                    $ranked = unifood_rank_online_riders_for_stall($pdo, (string)$ordRow['stall_name']);
+                    $prioRiderObj = null;
+                    foreach ($ranked as $rr) {
+                        if ((int)$rr['id'] === $prioId) { $prioRiderObj = $rr; break; }
+                    }
+                    if ($prioRiderObj) {
+                        echo json_encode([
+                            'success' => false,
+                            'priority_locked' => true,
+                            'wait_secs' => $secsLeft,
+                            'error' => 'Priority reserved for nearest rider (' . $prioRiderObj['rider_name'] . ', ' . number_format($prioRiderObj['distance_km'], 1) . ' km from vendor). Unlocks in ' . $secsLeft . 's.'
+                        ]);
+                        exit;
+                    }
+                }
             }
 
             $stmt = $pdo->prepare('
