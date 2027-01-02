@@ -414,7 +414,7 @@ if ($action === 'shop_statuses') {
         exit;
     }
     try {
-        $rows = $pdo->query('SELECT id, stall_name, COALESCE(is_open, true) AS is_open FROM sellers ORDER BY id ASC')->fetchAll();
+        $rows = $pdo->query('SELECT id, stall_name, COALESCE(is_open, true) AS is_open FROM sellers ORDER BY id DESC')->fetchAll();
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
             $r['is_open'] = (bool)$r['is_open'];

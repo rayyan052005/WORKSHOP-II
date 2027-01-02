@@ -181,13 +181,13 @@ if ($action === 'eligibility') {
 if ($action === 'targets') {
     try {
         $elig = getCustomerDeliveredEligibility($pdo);
-        $sellers = $pdo->query("SELECT id, stall_name, campus_location FROM sellers ORDER BY id ASC")->fetchAll();
-        $riders  = $pdo->query("SELECT id, rider_name, vehicle_plate, rating FROM riders ORDER BY id ASC")->fetchAll();
+        $sellers = $pdo->query("SELECT id, stall_name, campus_location FROM sellers ORDER BY id DESC")->fetchAll();
+        $riders  = $pdo->query("SELECT id, rider_name, vehicle_plate, rating FROM riders ORDER BY id DESC")->fetchAll();
         $menus   = $pdo->query("
             SELECT m.id, m.name, m.seller_id, COALESCE(s.stall_name, 'Campus Stall') AS stall_name
             FROM menu_items m
             LEFT JOIN sellers s ON m.seller_id = s.id
-            ORDER BY s.stall_name ASC, m.name ASC
+            ORDER BY m.id DESC
         ")->fetchAll();
 
         if (!$elig['is_admin']) {

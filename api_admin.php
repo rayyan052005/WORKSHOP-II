@@ -92,7 +92,7 @@ if ($action === 'dashboard') {
                    (SELECT COUNT(*) FROM menu_items m WHERE m.seller_id = s.id) AS dish_count,
                    (SELECT COUNT(*) FROM orders o WHERE o.seller_id = s.id) AS order_count
             FROM sellers s
-            ORDER BY s.id ASC
+            ORDER BY s.id DESC
         ")->fetchAll();
 
         $riders = $pdo->query("
@@ -105,7 +105,7 @@ if ($action === 'dashboard') {
                    avatar_url,
                    to_char(created_at, 'YYYY-MM-DD HH12:MI AM') AS created_fmt
             FROM riders
-            ORDER BY id ASC
+            ORDER BY id DESC
         ")->fetchAll();
 
         $menuItems = $pdo->query("
@@ -143,7 +143,7 @@ if ($action === 'dashboard') {
             SELECT wallet_key, owner_name, role_type, balance,
                    to_char(updated_at, 'YYYY-MM-DD HH12:MI AM') AS updated_fmt
             FROM wallets
-            ORDER BY role_type ASC, wallet_key ASC
+            ORDER BY updated_at DESC NULLS LAST, wallet_key DESC
         ")->fetchAll();
 
         $transactions = $pdo->query("

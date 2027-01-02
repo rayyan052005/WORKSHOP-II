@@ -53,7 +53,7 @@ function fetchPromoItemsMap(PDO $pdo): array {
         SELECT pi.promo_id, pi.menu_item_id, m.name AS title, m.price, m.seller_id
         FROM promo_items pi
         JOIN menu_items m ON pi.menu_item_id = m.id
-        ORDER BY m.name ASC
+        ORDER BY m.id DESC
     ")->fetchAll();
 
     $map = [];
@@ -96,7 +96,7 @@ if ($action === 'list') {
         if ($activeOnly) {
             $sql .= " AND COALESCE(p.is_active, true) = true AND CURRENT_DATE BETWEEN p.start_date AND p.end_date";
         }
-        $sql .= " ORDER BY p.created_at DESC, p.promo_id ASC";
+        $sql .= " ORDER BY p.created_at DESC, p.promo_id DESC";
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);

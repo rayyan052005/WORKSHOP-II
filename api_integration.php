@@ -70,7 +70,7 @@ try {
                    COALESCE(operating_hours, '8:00 AM - 10:00 PM') AS operating_hours,
                    (SELECT COUNT(*) FROM menu_items m WHERE m.seller_id = sellers.id AND COALESCE(m.is_available, true) = true) AS active_dishes
             FROM sellers
-            ORDER BY id ASC
+            ORDER BY id DESC
         ")->fetchAll();
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
@@ -95,7 +95,7 @@ try {
             FROM menu_items m
             INNER JOIN sellers s ON m.seller_id = s.id
             WHERE COALESCE(s.is_open, true) = true
-            ORDER BY m.id ASC
+            ORDER BY m.id DESC
         ")->fetchAll();
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
@@ -120,7 +120,7 @@ try {
             LEFT JOIN sellers s ON p.seller_id = s.id
             WHERE COALESCE(p.is_active, true) = true
               AND CURRENT_DATE BETWEEN p.start_date AND p.end_date
-            ORDER BY p.discount_value DESC
+            ORDER BY p.created_at DESC, p.promo_id DESC
         ")->fetchAll();
         echo json_encode(['success' => true, 'count' => count($rows), 'promos' => $rows]);
         exit;

@@ -35,7 +35,7 @@ try {
     }
 
     if ($isAdmin) {
-        $allSellersList = $pdo->query('SELECT id, stall_name FROM sellers ORDER BY id ASC')->fetchAll();
+        $allSellersList = $pdo->query('SELECT id, stall_name FROM sellers ORDER BY id DESC')->fetchAll();
     }
 } catch (Throwable $e) {
     // Graceful fallback

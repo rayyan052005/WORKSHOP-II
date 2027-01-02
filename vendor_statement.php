@@ -73,7 +73,7 @@ try {
               ))
           AND LOWER(COALESCE(o.status, '')) <> 'cancelled'
           AND o.created_at::date BETWEEN :ms::date AND :me::date
-        ORDER BY o.created_at ASC
+        ORDER BY o.created_at DESC, o.id DESC
     ");
     $stOrd->execute(['sid' => $sellerId, 'ms' => $monthStart, 'me' => $monthEnd]);
     foreach ($stOrd->fetchAll() as $o) {

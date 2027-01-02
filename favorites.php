@@ -52,7 +52,7 @@ try {
         ORDER BY m.id DESC
     ");
     $serverMenuItems = $stmt->fetchAll();
-    $closedRows = $pdo->query('SELECT id, stall_name FROM sellers WHERE COALESCE(is_open, true) = false ORDER BY id ASC')->fetchAll();
+    $closedRows = $pdo->query('SELECT id, stall_name FROM sellers WHERE COALESCE(is_open, true) = false ORDER BY id DESC')->fetchAll();
     foreach ($closedRows as $cr) {
         $closedSellers[] = ['id' => (int)$cr['id'], 'stall_name' => $cr['stall_name']];
     }

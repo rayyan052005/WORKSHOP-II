@@ -75,7 +75,7 @@ try {
     $serverMenuItems = $stmt->fetchAll();
 
     // Fetch verified vendor stalls with live open/closed status
-    $stmtS = $pdo->query('SELECT id, stall_name, campus_location, COALESCE(is_open, true) AS is_open FROM sellers ORDER BY id ASC');
+    $stmtS = $pdo->query('SELECT id, stall_name, campus_location, COALESCE(is_open, true) AS is_open FROM sellers ORDER BY id DESC');
     $allSellers = $stmtS->fetchAll();
     foreach ($allSellers as $sel) {
         if (!empty($sel['is_open'])) {

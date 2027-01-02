@@ -52,7 +52,7 @@ try {
                COALESCE(badge, '') AS badge
         FROM menu_items
         WHERE seller_id = :sid
-        ORDER BY id ASC
+        ORDER BY id DESC
     ");
     $stMenu->execute(['sid' => $sellerId]);
     $menuRows = $stMenu->fetchAll();
