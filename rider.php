@@ -1109,11 +1109,17 @@ require_once 'header.php';
                                 </div>
                             </div>
 
-                            <div class="job-actions-row" style="padding-top:8px;">
+                            <div class="job-actions-row" style="padding-top:8px; flex-wrap:wrap;">
                                 <button type="button" class="btn-action-outline" onclick="openRouteModal('${del.stall}', '${del.dropSpot}', '${del.customer}')">
                                     🗺️ Route
                                 </button>
+                                <a href="${(del.customerLat && del.customerLng) ? `https://www.google.com/maps/dir/?api=1&destination=${del.customerLat},${del.customerLng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(del.dropSpot + ' UTeM Melaka')}`}" target="_blank" rel="noopener" class="btn-action-outline" style="text-decoration:none;">
+                                    📍 Navigate${(del.customerLat && del.customerLng) ? ' (GPS)' : ''}
+                                </a>
                                 ${isInTransit ? `
+                                    <button type="button" class="btn-action-outline" onclick="pingRiderGpsNow('${del.code}')" style="border-color:#1e462c; color:#1e462c; background:#edf3ea;">
+                                        📡 Share GPS
+                                    </button>
                                     <button type="button" class="btn-action-success" onclick="completeDelivery(${idx})">
                                         Mark Delivered to Customer ✓
                                     </button>
@@ -1127,6 +1133,7 @@ require_once 'header.php';
                                     </button>
                                 `)}
                             </div>
+                            ${isInTransit ? `<div id="rider-gps-status-${del.code}" style="margin-top:8px; font-size:11px; font-weight:600; color:#1e462c; background:#edf5ea; border:1px solid #c5ddc0; border-radius:8px; padding:6px 10px;">Live GPS tracking active — customer can see your real-time location on the map.</div>` : ''}
                         </div>
                     </div>
                 `;
@@ -1356,6 +1363,8 @@ require_once 'header.php';
                         fee: parseFloat(j.delivery_fee) || 2.00,
                         deliverySpeed: spRaw,
                         scheduledFor: j.scheduled_for || '',
+                        customerLat: j.customer_lat !== null && j.customer_lat !== undefined ? parseFloat(j.customer_lat) : null,
+                        customerLng: j.customer_lng !== null && j.customer_lng !== undefined ? parseFloat(j.customer_lng) : null,
                         estTime: j.scheduled_for ? ('Scheduled: ' + j.scheduled_for) : estBySpeed,
                         placedAt: j.placed_at || 'Just now',
                         status: st
@@ -1378,12 +1387,69 @@ require_once 'header.php';
                 if (histCounter) histCounter.textContent = completedDeliveries.length;
 
                 renderRiderUI();
+                syncRiderGpsBroadcaster();
                 if (!silent) {
                     showToast('🔄 Synchronized with campus order queue!', null);
                 }
             }
         } catch (e) {
             renderRiderUI();
+        }
+    }
+
+    // ==========================================================
+    // LIVE RIDER GPS BROADCASTER (Active whenever rider is 'delivering')
+    // ==========================================================
+    let riderGpsWatchId = null;
+    let lastRiderGpsSentMs = 0;
+
+    async function pushRiderCoordinates(lat, lng, orderCode) {
+        try {
+            const fd = new FormData();
+            fd.append('action', 'update_location');
+            fd.append('lat', String(lat));
+            fd.append('lng', String(lng));
+            if (orderCode) fd.append('order_code', orderCode);
+            const res = await fetch('api_rider.php', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data && data.success) {
+                document.querySelectorAll('[id^="rider-gps-status-"]').forEach(el => {
+                    el.textContent = `Live GPS shared (${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}) · Updated ${data.updated_at || 'just now'}`;
+                });
+            }
+        } catch (e) {}
+    }
+
+    function pingRiderGpsNow(orderCode) {
+        if (!navigator.geolocation) {
+            showToast('Browser GPS is not available on this device.', null);
+            return;
+        }
+        navigator.geolocation.getCurrentPosition((pos) => {
+            lastRiderGpsSentMs = Date.now();
+            pushRiderCoordinates(pos.coords.latitude, pos.coords.longitude, orderCode);
+            showToast('Live GPS location shared with customer!', null);
+        }, () => {
+            showToast('Please enable browser location permission to share live GPS.', null);
+        }, { enableHighAccuracy: true, timeout: 10000 });
+    }
+
+    function syncRiderGpsBroadcaster() {
+        const hasTransit = activeDeliveries.some(d => d.status === 'delivering');
+        if (!hasTransit) {
+            if (riderGpsWatchId !== null && navigator.geolocation) {
+                navigator.geolocation.clearWatch(riderGpsWatchId);
+                riderGpsWatchId = null;
+            }
+            return;
+        }
+        if (riderGpsWatchId === null && navigator.geolocation) {
+            riderGpsWatchId = navigator.geolocation.watchPosition((pos) => {
+                const now = Date.now();
+                if (now - lastRiderGpsSentMs < 5000) return;
+                lastRiderGpsSentMs = now;
+                pushRiderCoordinates(pos.coords.latitude, pos.coords.longitude, '');
+            }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
         }
     }
 

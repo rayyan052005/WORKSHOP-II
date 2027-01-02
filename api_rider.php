@@ -20,6 +20,14 @@ try {
     $pdo->exec("
         ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_speed VARCHAR(20) DEFAULT 'normal';
         ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_for VARCHAR(80) DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_lat DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_lng DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_lat DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_lng DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_loc_updated_at TIMESTAMP DEFAULT NULL;
+        ALTER TABLE riders ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE riders ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION DEFAULT NULL;
+        ALTER TABLE riders ADD COLUMN IF NOT EXISTS loc_updated_at TIMESTAMP DEFAULT NULL;
     ");
 } catch (Throwable $e) {
     // Database connection fallback handled gracefully
@@ -36,7 +44,7 @@ if (!empty($_SESSION['rider_id'])) {
 $action = $_REQUEST['action'] ?? 'list';
 if ($action === 'vendor_status') {
     unifood_require_api_auth(['seller', 'vendor', 'admin', 'superadmin']);
-} elseif (in_array($action, ['accept', 'pickup', 'deliver', 'toggle_duty', 'update_avatar'], true)) {
+} elseif (in_array($action, ['accept', 'pickup', 'deliver', 'toggle_duty', 'update_avatar', 'update_location'], true)) {
     unifood_require_api_auth(['rider', 'runner', 'admin', 'superadmin']);
 }
 
@@ -62,6 +70,7 @@ if ($action === 'my_orders') {
                    o.delivery_note, o.total_amount, o.delivery_fee, o.status, o.payment_method,
                    COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
                    COALESCE(o.scheduled_for, '') AS scheduled_for,
+                   o.customer_lat, o.customer_lng, o.rider_lat, o.rider_lng,
                    COALESCE(o.reject_reason, '') AS reject_reason,
                    o.customer_name, o.items_summary, COALESCE(o.stall_label, s.stall_name) AS stall_name,
                    r.rider_name, to_char(o.created_at, 'HH12:MI AM') AS created_time
@@ -163,7 +172,7 @@ if ($pdo) {
 
 // Distance + Speed-based delivery fee calculator (UTeM Durian Tunggal GPS coordinates)
 // Supports 3 tiers: slower (-RM 1.00, min RM 1.00), normal (base), fast (+RM 2.50 priority)
-function unifood_calculate_delivery_quote(string $stallLabel, string $destination, string $speed = 'normal'): array {
+function unifood_calculate_delivery_quote(string $stallLabel, string $destination, string $speed = 'normal', ?float $custLat = null, ?float $custLng = null): array {
     $coords = [
         // Drop-off destinations
         'FTMK'                      => ['lat' => 2.3145, 'lng' => 102.3218],
@@ -196,7 +205,11 @@ function unifood_calculate_delivery_quote(string $stallLabel, string $destinatio
         $origin = $coords['Cafe Abang Mirul'];
     }
 
-    $dest = $coords[$destination] ?? $coords['Kolej Kediaman Satria'];
+    if ($custLat !== null && $custLng !== null && abs($custLat) > 0.01 && abs($custLng) > 0.01) {
+        $dest = ['lat' => $custLat, 'lng' => $custLng];
+    } else {
+        $dest = $coords[$destination] ?? $coords['Kolej Kediaman Satria'];
+    }
 
     $dLat = deg2rad($dest['lat'] - $origin['lat']);
     $dLng = deg2rad($dest['lng'] - $origin['lng']);
@@ -240,6 +253,8 @@ function unifood_calculate_delivery_quote(string $stallLabel, string $destinatio
         'speed'       => $normSpeed,
         'speed_label' => $speedLabel,
         'eta_label'   => $etaLabel,
+        'origin'      => $origin,
+        'dest'        => $dest,
     ];
 }
 
@@ -277,10 +292,15 @@ if ($action === 'create_order') {
         $scheduledFor = substr($scheduledFor, 0, 80);
     }
 
-    // Server-side enforcement of distance + speed-based delivery fee
+    $custLatRaw = $_POST['customer_lat'] ?? '';
+    $custLngRaw = $_POST['customer_lng'] ?? '';
+    $custLat = (is_numeric($custLatRaw) && abs((float)$custLatRaw) > 0.01) ? (float)$custLatRaw : null;
+    $custLng = (is_numeric($custLngRaw) && abs((float)$custLngRaw) > 0.01) ? (float)$custLngRaw : null;
+
+    // Server-side enforcement of distance + speed-based delivery fee (supports real customer GPS coords)
     $distanceKm = 0.0;
     if ($orderType === 'delivery') {
-        $quote = unifood_calculate_delivery_quote($stallLabel, $deliverySpot, $deliverySpeed);
+        $quote = unifood_calculate_delivery_quote($stallLabel, $deliverySpot, $deliverySpeed, $custLat, $custLng);
         $deliveryFee = $quote['fee'];
         $distanceKm = $quote['distance_km'];
         if (abs($postedDeliveryFee - $deliveryFee) > 0.001) {
@@ -454,12 +474,12 @@ if ($action === 'create_order') {
                     INSERT INTO orders (
                         order_code, user_id, seller_id, order_type,
                         delivery_spot, delivery_note, total_amount, delivery_fee,
-                        delivery_speed, scheduled_for,
+                        delivery_speed, scheduled_for, customer_lat, customer_lng,
                         status, payment_method, customer_name, items_summary, stall_label
                     ) VALUES (
                         :code, :uid, :sid, :otype,
                         :spot, :note, :total, :fee,
-                        :dspeed, :sched,
+                        :dspeed, :sched, :clat, :clng,
                         'preparing', 'UniFood E-Wallet', :cname, :items, :stall
                     ) RETURNING id
                 ");
@@ -474,6 +494,8 @@ if ($action === 'create_order') {
                     'fee' => $orderType === 'delivery' ? $deliveryFee : 0.00,
                     'dspeed' => $deliverySpeed,
                     'sched' => $scheduledFor !== '' ? $scheduledFor : null,
+                    'clat' => $custLat,
+                    'clng' => $custLng,
                     'cname' => $customerName,
                     'items' => $itemsSummary,
                     'stall' => $stallLabel
@@ -587,6 +609,7 @@ if ($action === 'list') {
                        o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee,
                        COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
                        COALESCE(o.scheduled_for, '') AS scheduled_for,
+                       o.customer_lat, o.customer_lng,
                        o.status, o.payment_method, to_char(o.created_at, 'HH12:MI AM') as placed_at,
                        COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
                        COALESCE(s.campus_location, 'Main Campus') AS campus_location,
@@ -608,6 +631,7 @@ if ($action === 'list') {
                        o.total_amount, COALESCE(o.delivery_fee, 2.00) AS delivery_fee,
                        COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
                        COALESCE(o.scheduled_for, '') AS scheduled_for,
+                       o.customer_lat, o.customer_lng, o.rider_lat, o.rider_lng,
                        o.status, o.payment_method, to_char(o.created_at, 'HH12:MI AM') as placed_at,
                        COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
                        COALESCE(s.campus_location, 'Main Campus') AS campus_location,
@@ -759,6 +783,171 @@ if ($action === 'pickup') {
 
     echo json_encode(['success' => true, 'message' => 'Order in transit']);
     exit;
+}
+
+// 3B. RIDER LIVE GPS LOCATION UPDATE (Broadcasted every few seconds while out for delivery)
+if ($action === 'update_location') {
+    $lat = isset($_POST['lat']) && is_numeric($_POST['lat']) ? (float)$_POST['lat'] : null;
+    $lng = isset($_POST['lng']) && is_numeric($_POST['lng']) ? (float)$_POST['lng'] : null;
+    $orderCode = trim((string)($_POST['order_code'] ?? ''));
+
+    if ($lat === null || $lng === null || abs($lat) < 0.01 || abs($lng) < 0.01) {
+        echo json_encode(['success' => false, 'error' => 'Invalid GPS coordinates.']);
+        exit;
+    }
+
+    if ($pdo) {
+        try {
+            $pdo->prepare('
+                UPDATE riders
+                SET current_lat = :lat, current_lng = :lng, loc_updated_at = CURRENT_TIMESTAMP
+                WHERE id = :rid OR user_id = :rid
+            ')->execute(['lat' => $lat, 'lng' => $lng, 'rid' => $riderId]);
+
+            if ($orderCode !== '') {
+                $pdo->prepare("
+                    UPDATE orders
+                    SET rider_lat = :lat, rider_lng = :lng, rider_loc_updated_at = CURRENT_TIMESTAMP
+                    WHERE order_code = :code AND status = 'delivering'
+                ")->execute(['lat' => $lat, 'lng' => $lng, 'code' => $orderCode]);
+            } else {
+                $pdo->prepare("
+                    UPDATE orders
+                    SET rider_lat = :lat, rider_lng = :lng, rider_loc_updated_at = CURRENT_TIMESTAMP
+                    WHERE rider_id = :rid AND status = 'delivering'
+                ")->execute(['lat' => $lat, 'lng' => $lng, 'rid' => $riderId]);
+            }
+
+            echo json_encode(['success' => true, 'lat' => $lat, 'lng' => $lng, 'updated_at' => date('h:i:s A')]);
+            exit;
+        } catch (Throwable $e) {
+            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            exit;
+        }
+    }
+    echo json_encode(['success' => false, 'error' => 'Database unavailable']);
+    exit;
+}
+
+// 3C. LIVE RIDER TRACKING TELEMETRY (Customer / Admin / Rider polls this for live map)
+if ($action === 'track_order') {
+    $orderCode = trim((string)($_REQUEST['order_code'] ?? ''));
+    if (!$pdo || $orderCode === '') {
+        echo json_encode(['success' => false, 'error' => 'Missing order code.']);
+        exit;
+    }
+
+    try {
+        $st = $pdo->prepare("
+            SELECT o.id, o.order_code, o.user_id, o.rider_id, o.order_type, o.status,
+                   o.delivery_spot, o.delivery_note, COALESCE(o.delivery_speed, 'normal') AS delivery_speed,
+                   COALESCE(o.scheduled_for, '') AS scheduled_for,
+                   o.customer_name, COALESCE(o.stall_label, s.stall_name, 'Cafe Abang Mirul') AS stall_name,
+                   o.customer_lat, o.customer_lng,
+                   COALESCE(o.rider_lat, r.current_lat) AS live_rider_lat,
+                   COALESCE(o.rider_lng, r.current_lng) AS live_rider_lng,
+                   COALESCE(o.rider_loc_updated_at, r.loc_updated_at) AS live_loc_ts,
+                   COALESCE(r.rider_name, 'Campus Runner') AS rider_name,
+                   COALESCE(r.vehicle_plate, 'UTeM Runner') AS vehicle_plate,
+                   COALESCE(r.phone, '') AS rider_phone,
+                   EXTRACT(EPOCH FROM (NOW() - COALESCE(o.created_at, NOW())))::int AS age_secs
+            FROM orders o
+            LEFT JOIN sellers s ON o.seller_id = s.id
+            LEFT JOIN riders r ON o.rider_id = r.id
+            WHERE o.order_code = :code
+            LIMIT 1
+        ");
+        $st->execute(['code' => $orderCode]);
+        $ord = $st->fetch();
+        if (!$ord) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Order not found.']);
+            exit;
+        }
+
+        // Verify caller is authorized (Admin, assigned Rider, or owning Customer)
+        $sessRole = strtolower(trim((string)($_SESSION['role'] ?? '')));
+        $isAdmin = in_array($sessRole, ['admin', 'superadmin'], true);
+        $isRider = in_array($sessRole, ['rider', 'runner'], true);
+        $uid = is_numeric($_SESSION['user_id'] ?? null) ? (int)$_SESSION['user_id'] : 0;
+        $fullName = trim((string)($_SESSION['full_name'] ?? ''));
+        $isOwner = ($uid > 0 && (int)($ord['user_id'] ?? 0) === $uid)
+            || ($fullName !== '' && strtolower(trim((string)$ord['customer_name'])) === strtolower($fullName));
+
+        if (!$isAdmin && !$isRider && !$isOwner) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Not authorized to track this order.']);
+            exit;
+        }
+
+        $cLat = $ord['customer_lat'] !== null ? (float)$ord['customer_lat'] : null;
+        $cLng = $ord['customer_lng'] !== null ? (float)$ord['customer_lng'] : null;
+        $quote = unifood_calculate_delivery_quote(
+            (string)$ord['stall_name'],
+            (string)($ord['delivery_spot'] ?: 'Kolej Kediaman Satria'),
+            (string)($ord['delivery_speed'] ?: 'normal'),
+            $cLat,
+            $cLng
+        );
+        $origin = $quote['origin'];
+        $dest   = $quote['dest'];
+
+        $stLow = strtolower((string)$ord['status']);
+        $hasRealGps = ($ord['live_rider_lat'] !== null && $ord['live_rider_lng'] !== null);
+        $gpsSource = 'live_gps';
+        if ($stLow === 'completed' || $stLow === 'delivered') {
+            $rLat = $dest['lat'];
+            $rLng = $dest['lng'];
+            $gpsSource = 'delivered';
+        } elseif ($hasRealGps && $stLow === 'delivering') {
+            $rLat = (float)$ord['live_rider_lat'];
+            $rLng = (float)$ord['live_rider_lng'];
+        } elseif ($stLow === 'delivering') {
+            // Smooth live route estimation until rider's phone/browser sends first GPS ping
+            $phase = (time() % 120) / 120.0;
+            $progress = 0.20 + ($phase * 0.65);
+            $rLat = $origin['lat'] + ($dest['lat'] - $origin['lat']) * $progress;
+            $rLng = $origin['lng'] + ($dest['lng'] - $origin['lng']) * $progress;
+            $gpsSource = 'route_estimate';
+        } else {
+            $rLat = $origin['lat'];
+            $rLng = $origin['lng'];
+            $gpsSource = 'at_stall';
+        }
+
+        // Remaining road distance from rider to customer drop-off
+        $dLat = deg2rad($dest['lat'] - $rLat);
+        $dLng = deg2rad($dest['lng'] - $rLng);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($rLat)) * cos(deg2rad($dest['lat'])) * sin($dLng / 2) ** 2;
+        $remKm = round(2 * 6371 * atan2(sqrt($a), sqrt(1 - $a)) * 1.35, 2);
+        if ($stLow === 'completed' || $stLow === 'delivered') $remKm = 0.0;
+        $etaMins = ($stLow === 'completed' || $stLow === 'delivered') ? 0 : max(2, (int)ceil($remKm * 3.8));
+
+        echo json_encode([
+            'success'          => true,
+            'order_code'       => $ord['order_code'],
+            'status'           => $stLow,
+            'stall_name'       => $ord['stall_name'],
+            'delivery_spot'    => $ord['delivery_spot'],
+            'delivery_speed'   => $ord['delivery_speed'],
+            'scheduled_for'    => $ord['scheduled_for'],
+            'rider_name'       => $ord['rider_name'],
+            'vehicle_plate'    => $ord['vehicle_plate'],
+            'rider_phone'      => $ord['rider_phone'],
+            'origin'           => $origin,
+            'destination'      => $dest,
+            'customer_has_gps' => ($cLat !== null && $cLng !== null),
+            'rider'            => ['lat' => $rLat, 'lng' => $rLng],
+            'gps_source'       => $gpsSource,
+            'remaining_km'     => $remKm,
+            'eta_mins'         => $etaMins,
+            'updated_at'       => $ord['live_loc_ts'] ? date('h:i:s A', strtotime((string)$ord['live_loc_ts'])) : date('h:i:s A'),
+        ]);
+        exit;
+    } catch (Throwable $e) {
+        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        exit;
+    }
 }
 
 // 4. COMPLETE DELIVERY (Automatically transfers delivery fee into Rider's UniFood E-Wallet)

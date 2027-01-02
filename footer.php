@@ -26,9 +26,19 @@
 
             <!-- Delivery Details Box -->
             <div class="pickup-box" id="bag-delivery-panel" style="display:none;">
-                <strong>Campus delivery (<span id="drawer-delivery-campus">Main Campus</span>)</strong>
-                <span>Select drop-off location:</span>
-                <select class="pickup-select" id="delivery-spot-select" onchange="saveDeliverySpot()">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                    <strong style="margin:0;">Campus delivery (<span id="drawer-delivery-campus">Main Campus</span>)</strong>
+                    <button type="button" id="btn-detect-customer-gps" onclick="detectCustomerCurrentLocation()" style="display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:999px; border:1px solid #1e462c; background:#edf3ea; color:#1e462c; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path><circle cx="12" cy="12" r="7"></circle></svg>
+                        Use my GPS
+                    </button>
+                </div>
+                <div id="customer-gps-pill" style="display:none; margin-bottom:8px; padding:7px 10px; border-radius:8px; background:#edf5ea; border:1px solid #b9d6b3; color:#1e462c; font-size:11.5px; font-weight:600; align-items:center; justify-content:space-between; gap:8px;">
+                    <span id="customer-gps-label">Live GPS pin active</span>
+                    <button type="button" onclick="clearCustomerGpsLocation()" style="background:none; border:none; color:#b42318; font-size:11px; font-weight:700; cursor:pointer; padding:0;">Clear</button>
+                </div>
+                <span>Select drop-off location (or use GPS above):</span>
+                <select class="pickup-select" id="delivery-spot-select" onchange="saveDeliverySpot(true)">
                     <option value="FTMK">FTMK (Near Central)</option>
                     <option value="STEP">STEP (Central)</option>
                     <option value="Kolej Kediaman Al-Jazari">Kolej Kediaman Al-Jazari</option>
@@ -343,6 +353,48 @@
     <div class="modal-backdrop" id="info-modal" onclick="if(event.target===this) closeInfoModal()">
         <div class="modal-card" id="info-modal-content"></div>
     </div>
+
+    <!-- LIVE RIDER GPS TRACKING MODAL -->
+    <div class="modal-backdrop" id="live-track-modal" onclick="if(event.target===this) closeLiveTrackModal()">
+        <div class="modal-card" style="max-width:560px; width:100%; padding:20px 22px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px;">
+                <div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <h3 id="track-modal-title" style="margin:0; font-size:17px; font-weight:700; color:#1e462c;">Live Delivery Tracking</h3>
+                        <span id="track-live-pill" style="font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:#edf3ea; color:#1e462c; border:1px solid #b9d6b3;">LIVE GPS</span>
+                    </div>
+                    <div id="track-modal-sub" style="font-size:12px; color:#5e6860; margin-top:2px;">Connecting to rider location...</div>
+                </div>
+                <button type="button" class="close-drawer-btn" onclick="closeLiveTrackModal()">✕</button>
+            </div>
+
+            <div id="live-track-map" style="width:100%; height:310px; border-radius:14px; border:1px solid #dfd9cb; background:#eef2ec; overflow:hidden; margin-bottom:12px;"></div>
+
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:12px;">
+                <div style="background:#f8f6f0; border:1px solid #e6dfd0; border-radius:10px; padding:9px 11px;">
+                    <div style="font-size:10px; font-weight:700; color:#746e62; text-transform:uppercase; letter-spacing:0.05em;">Rider</div>
+                    <div id="track-rider-name" style="font-size:12.5px; font-weight:700; color:#1e462c; margin-top:2px;">-</div>
+                    <div id="track-rider-plate" style="font-size:11px; color:#667067;">-</div>
+                </div>
+                <div style="background:#f8f6f0; border:1px solid #e6dfd0; border-radius:10px; padding:9px 11px;">
+                    <div style="font-size:10px; font-weight:700; color:#746e62; text-transform:uppercase; letter-spacing:0.05em;">Distance Left</div>
+                    <div id="track-rem-km" style="font-size:16px; font-weight:800; color:#1e462c; margin-top:2px;">-</div>
+                </div>
+                <div style="background:#f8f6f0; border:1px solid #e6dfd0; border-radius:10px; padding:9px 11px;">
+                    <div style="font-size:10px; font-weight:700; color:#746e62; text-transform:uppercase; letter-spacing:0.05em;">Est. Arrival</div>
+                    <div id="track-eta-mins" style="font-size:16px; font-weight:800; color:#8c6a27; margin-top:2px;">-</div>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11.5px; color:#616962;">
+                <span id="track-updated-at">Updating every 4 seconds...</span>
+                <button type="button" onclick="refreshLiveTrackNow()" style="background:#1e462c; color:#ffffff; border:none; border-radius:8px; padding:6px 12px; font-size:11.5px; font-weight:600; cursor:pointer;">Refresh GPS</button>
+            </div>
+        </div>
+    </div>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 
     <!-- TOAST -->
     <div class="toast" id="toast">

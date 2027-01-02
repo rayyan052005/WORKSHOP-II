@@ -430,10 +430,108 @@ function setOrderMode(mode, silent = false) {
     }
 }
 
-function saveDeliverySpot() {
+let customerGps = null;
+try {
+    const savedGps = JSON.parse(localStorage.getItem('unifood_customer_gps') || 'null');
+    if (savedGps && typeof savedGps.lat === 'number' && typeof savedGps.lng === 'number') {
+        customerGps = savedGps;
+    }
+} catch (e) {}
+
+function updateCustomerGpsUI() {
+    const pill = document.getElementById('customer-gps-pill');
+    const lbl = document.getElementById('customer-gps-label');
+    if (!pill || !lbl) return;
+    if (customerGps && customerGps.lat && customerGps.lng) {
+        pill.style.display = 'flex';
+        lbl.textContent = `GPS Active: ${customerGps.label || (customerGps.lat.toFixed(4) + ', ' + customerGps.lng.toFixed(4))}`;
+    } else {
+        pill.style.display = 'none';
+    }
+}
+
+function clearCustomerGpsLocation() {
+    customerGps = null;
+    localStorage.removeItem('unifood_customer_gps');
+    updateCustomerGpsUI();
+    updateBagUI();
+    if (typeof showToast === 'function') showToast('Switched back to campus landmark drop-off.', null);
+}
+
+function findNearestUtemSpot(lat, lng) {
+    let bestName = null;
+    let bestKm = Infinity;
+    const toRad = d => d * Math.PI / 180;
+    Object.entries(UTEM_COORDS).forEach(([name, c]) => {
+        const dLat = toRad(c.lat - lat);
+        const dLng = toRad(c.lng - lng);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat)) * Math.cos(toRad(c.lat)) * Math.sin(dLng / 2) ** 2;
+        const km = 2 * 6371 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        if (km < bestKm) { bestKm = km; bestName = name; }
+    });
+    return { name: bestName, km: bestKm };
+}
+
+function detectCustomerCurrentLocation() {
+    const btn = document.getElementById('btn-detect-customer-gps');
+    if (!navigator.geolocation) {
+        if (typeof showToast === 'function') showToast('Browser GPS is not supported on this device.', null);
+        return;
+    }
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Locating...'; }
+
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const nearest = findNearestUtemSpot(lat, lng);
+        let label = `My GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+
+        if (nearest.name && nearest.km <= 0.65) {
+            label = `${nearest.name} (My GPS)`;
+            const sel = document.getElementById('delivery-spot-select');
+            if (sel) {
+                sel.value = nearest.name;
+                deliverySpot = nearest.name;
+            }
+        } else {
+            // Try friendly OpenStreetMap reverse geocoding
+            try {
+                const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+                const j = await r.json();
+                if (j && j.address) {
+                    const part = j.address.building || j.address.amenity || j.address.road || j.address.suburb || j.address.town || '';
+                    if (part) label = `${part} (My GPS)`;
+                }
+            } catch (e) {}
+            deliverySpot = label;
+        }
+
+        customerGps = { lat, lng, label };
+        localStorage.setItem('unifood_customer_gps', JSON.stringify(customerGps));
+        saveState();
+        updateCustomerGpsUI();
+        updateBagUI();
+        if (typeof showToast === 'function') showToast('Location detected: ' + label, null);
+        if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; }
+    }, (err) => {
+        const msg = err.code === 1
+            ? 'Please allow browser location permission to detect your GPS spot.'
+            : 'Unable to detect GPS location right now. You can pick a campus landmark below.';
+        if (typeof showToast === 'function') showToast(msg, null);
+        if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; }
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+}
+
+function saveDeliverySpot(fromDropdown) {
     const spotSelect = document.getElementById('delivery-spot-select');
     const noteInput = document.getElementById('delivery-note-input');
-    if (spotSelect) deliverySpot = spotSelect.value;
+    if (fromDropdown && customerGps) {
+        customerGps = null;
+        localStorage.removeItem('unifood_customer_gps');
+        updateCustomerGpsUI();
+    }
+    if (spotSelect && !customerGps) deliverySpot = spotSelect.value;
     if (noteInput) deliveryNote = noteInput.value.trim();
     saveState();
     updateLocationHeader();
@@ -625,7 +723,11 @@ function updateSchedulePreview() {
 
 function calculateDeliveryQuote(stallLabel, destination, speedOverride) {
     const origin = resolveStallCoords(stallLabel);
-    const dest = UTEM_COORDS[destination] || UTEM_COORDS['Kolej Kediaman Satria'];
+    const usingGps = Boolean(customerGps && typeof customerGps.lat === 'number' && typeof customerGps.lng === 'number');
+    const dest = usingGps
+        ? { lat: customerGps.lat, lng: customerGps.lng }
+        : (UTEM_COORDS[destination] || UTEM_COORDS['Kolej Kediaman Satria']);
+    const destLabel = usingGps ? (customerGps.label || 'My GPS Location') : destination;
 
     const toRad = d => d * Math.PI / 180;
     const R = 6371;
@@ -656,7 +758,7 @@ function calculateDeliveryQuote(stallLabel, destination, speedOverride) {
 
     return {
         originName: origin.name,
-        destination,
+        destination: destLabel,
         distanceKm: roadKm,
         baseFee,
         slowerFee,
@@ -1393,8 +1495,12 @@ async function placeOrder() {
         fd.append('action', 'create_order');
         fd.append('order_code', code);
         fd.append('order_type', orderMode);
-        fd.append('delivery_spot', deliverySpot || 'Kolej Kediaman Satria');
+        fd.append('delivery_spot', (customerGps && customerGps.label) ? customerGps.label : (deliverySpot || 'Kolej Kediaman Satria'));
         fd.append('delivery_note', deliveryNote || '');
+        if (customerGps && customerGps.lat && customerGps.lng) {
+            fd.append('customer_lat', String(customerGps.lat));
+            fd.append('customer_lng', String(customerGps.lng));
+        }
         fd.append('total_amount', total.toFixed(2));
         fd.append('delivery_fee', (orderMode === 'delivery' ? deliveryFee : 0).toFixed(2));
         fd.append('delivery_speed', orderMode === 'delivery' ? deliverySpeed : 'pickup');
@@ -1708,6 +1814,12 @@ function renderOrders() {
                         <div style="font-size:15px; font-weight:700; color:var(--forest); margin-top:2px;">Total Paid: RM ${o.total.toFixed(2)}</div>
                     </div>
                     <div class="order-actions" style="flex-wrap:wrap; align-items:center;">
+                        ${(isDelivery && !isCompleted && !isCancelled) ? `
+                            <button type="button" onclick="openLiveTrackModal('${o.code}')" style="display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:8px; border:none; background:${String(o.dbStatus || '').toLowerCase() === 'delivering' ? '#1e462c' : '#edf3ea'}; color:${String(o.dbStatus || '').toLowerCase() === 'delivering' ? '#ffffff' : '#1e462c'}; font-size:12px; font-weight:700; cursor:pointer;">
+                                <span style="width:7px; height:7px; border-radius:50%; background:${String(o.dbStatus || '').toLowerCase() === 'delivering' ? '#86efac' : '#1e462c'}; display:inline-block;"></span>
+                                ${String(o.dbStatus || '').toLowerCase() === 'delivering' ? 'Track Rider Live' : 'Live Map'}
+                            </button>
+                        ` : ''}
                         <button type="button" class="btn-outline" onclick="openOrderReceipt('${o.code}')">Print receipt</button>
                         ${isDelivery ? `<button type="button" class="btn-outline" onclick="openOrderChatModal('${o.code}', '${safeRiderName}', 'student')">Chat with rider</button>` : ''}
                         ${isCompleted ? `
@@ -2410,9 +2522,137 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('favorites-grid')) {
         renderFavorites();
     }
+    updateCustomerGpsUI();
     initCampusMapNavHighlight();
     loadReviewEligibility();
 });
+
+// ==========================================================
+// LIVE RIDER GPS TRACKING MODAL (Leaflet + OpenStreetMap)
+// ==========================================================
+let liveTrackMap = null;
+let liveTrackOrderCode = '';
+let liveTrackTimer = null;
+let liveTrackMarkers = { origin: null, dest: null, rider: null, route: null };
+
+function openLiveTrackModal(orderCode) {
+    const modal = document.getElementById('live-track-modal');
+    if (!modal) return;
+    liveTrackOrderCode = orderCode;
+    document.getElementById('track-modal-title').textContent = 'Live Tracking · #' + orderCode;
+    document.getElementById('track-modal-sub').textContent = 'Loading live GPS coordinates...';
+    modal.classList.add('open');
+
+    setTimeout(() => {
+        if (typeof L !== 'undefined' && !liveTrackMap) {
+            liveTrackMap = L.map('live-track-map', { zoomControl: true }).setView([2.3138, 102.3210], 15);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(liveTrackMap);
+        } else if (liveTrackMap) {
+            liveTrackMap.invalidateSize();
+        }
+        refreshLiveTrackNow();
+    }, 80);
+
+    if (liveTrackTimer) clearInterval(liveTrackTimer);
+    liveTrackTimer = setInterval(refreshLiveTrackNow, 4000);
+}
+
+function closeLiveTrackModal() {
+    const modal = document.getElementById('live-track-modal');
+    if (modal) modal.classList.remove('open');
+    if (liveTrackTimer) {
+        clearInterval(liveTrackTimer);
+        liveTrackTimer = null;
+    }
+}
+
+async function refreshLiveTrackNow() {
+    if (!liveTrackOrderCode) return;
+    try {
+        const res = await fetch('api_rider.php?action=track_order&order_code=' + encodeURIComponent(liveTrackOrderCode) + '&_=' + Date.now());
+        const data = await res.json();
+        if (!data || !data.success) return;
+
+        const pill = document.getElementById('track-live-pill');
+        const sub = document.getElementById('track-modal-sub');
+        const rName = document.getElementById('track-rider-name');
+        const rPlate = document.getElementById('track-rider-plate');
+        const remEl = document.getElementById('track-rem-km');
+        const etaEl = document.getElementById('track-eta-mins');
+        const updEl = document.getElementById('track-updated-at');
+
+        if (rName) rName.textContent = data.rider_name || 'Campus Runner';
+        if (rPlate) rPlate.textContent = data.vehicle_plate || 'UTeM Runner';
+        if (remEl) remEl.textContent = data.status === 'completed' ? 'Arrived' : (Number(data.remaining_km || 0).toFixed(2) + ' km');
+        if (etaEl) etaEl.textContent = data.status === 'completed' ? 'Delivered' : (`~${data.eta_mins || 4} mins`);
+
+        if (pill) {
+            if (data.status === 'delivering') {
+                pill.textContent = data.gps_source === 'live_gps' ? 'LIVE RIDER GPS' : 'OUT FOR DELIVERY';
+                pill.style.background = '#edf3ea';
+                pill.style.color = '#1e462c';
+            } else if (data.status === 'completed') {
+                pill.textContent = 'DELIVERED';
+                pill.style.background = '#e8f4e6';
+                pill.style.color = '#1e462c';
+            } else {
+                pill.textContent = 'AT STALL · PREPARING';
+                pill.style.background = '#fdf6e7';
+                pill.style.color = '#8c6a27';
+            }
+        }
+        if (sub) {
+            sub.textContent = `${data.stall_name} → ${data.delivery_spot}${data.customer_has_gps ? ' (Customer GPS Pin)' : ''}`;
+        }
+        if (updEl) {
+            updEl.textContent = `Last updated: ${data.updated_at || 'Just now'} · Auto-refreshing every 4s`;
+        }
+
+        if (liveTrackMap && typeof L !== 'undefined') {
+            const origLL = [data.origin.lat, data.origin.lng];
+            const destLL = [data.destination.lat, data.destination.lng];
+            const riderLL = [data.rider.lat, data.rider.lng];
+
+            const makePin = (bg, label) => L.divIcon({
+                className: 'uf-map-pin-wrap',
+                html: `<div style="background:${bg}; color:#fff; font-family:'DM Sans',sans-serif; font-size:11px; font-weight:700; padding:4px 9px; border-radius:999px; border:2px solid #fff; box-shadow:0 4px 12px rgba(0,0,0,0.28); white-space:nowrap;">${label}</div>`,
+                iconSize: [80, 26],
+                iconAnchor: [40, 13]
+            });
+
+            if (!liveTrackMarkers.origin) {
+                liveTrackMarkers.origin = L.marker(origLL, { icon: makePin('#8c6a27', 'Stall') }).addTo(liveTrackMap);
+            } else {
+                liveTrackMarkers.origin.setLatLng(origLL);
+            }
+            if (!liveTrackMarkers.dest) {
+                liveTrackMarkers.dest = L.marker(destLL, { icon: makePin('#112a1a', 'You') }).addTo(liveTrackMap);
+            } else {
+                liveTrackMarkers.dest.setLatLng(destLL);
+            }
+            if (!liveTrackMarkers.rider) {
+                liveTrackMarkers.rider = L.marker(riderLL, { icon: makePin('#1e462c', '🛵 Rider') }).addTo(liveTrackMap);
+            } else {
+                liveTrackMarkers.rider.setLatLng(riderLL);
+            }
+
+            if (liveTrackMarkers.route) {
+                liveTrackMarkers.route.setLatLngs([origLL, riderLL, destLL]);
+            } else {
+                liveTrackMarkers.route = L.polyline([origLL, riderLL, destLL], {
+                    color: '#1e462c',
+                    weight: 3.5,
+                    opacity: 0.8,
+                    dashArray: '7, 7'
+                }).addTo(liveTrackMap);
+                liveTrackMap.fitBounds(L.latLngBounds([origLL, destLL, riderLL]).pad(0.28));
+            }
+        }
+    } catch (e) {}
+}
 
 function initCampusMapNavHighlight() {
     const browseNav = document.getElementById('nav-browse-food');
