@@ -809,7 +809,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             object-position: center;
             display: block;
             transform: scale(1.04);
-            filter: saturate(1.05) contrast(1.04);
+            filter: brightness(1.14) saturate(1.08) contrast(1.03);
             will-change: transform;
         }
         .story-live-slide.motion-a img { animation: utemLiveA 7.5s ease-in-out forwards; }
@@ -840,8 +840,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             z-index: 1;
             pointer-events: none;
             background:
-                radial-gradient(circle at 22% 20%, rgba(17, 42, 26, 0.34) 0%, rgba(17, 42, 26, 0.62) 60%, rgba(11, 29, 18, 0.86) 100%),
-                linear-gradient(180deg, rgba(17, 42, 26, 0.64) 0%, rgba(24, 58, 36, 0.44) 44%, rgba(15, 38, 24, 0.86) 100%);
+                radial-gradient(circle at 22% 20%, rgba(17, 42, 26, 0.18) 0%, rgba(17, 42, 26, 0.42) 60%, rgba(11, 29, 18, 0.68) 100%),
+                linear-gradient(180deg, rgba(17, 42, 26, 0.48) 0%, rgba(24, 58, 36, 0.28) 44%, rgba(15, 38, 24, 0.72) 100%);
         }
 
         .brand {
