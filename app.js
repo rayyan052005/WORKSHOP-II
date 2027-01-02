@@ -2093,18 +2093,18 @@ function closeInfoModal() {
 const UTEM_CAFES = {
     'kdk': {
         id: 'kdk',
-        name: 'Cafe Abang Mirul',
-        courtName: 'Cafe Abang Mirul',
+        name: 'Cafe Abang Mirul Gemok',
+        courtName: 'Cafe Abang Mirul Gemok',
         location: 'Kompleks Dewan Kuliah (KDK), Level G',
         hours: '7:30 AM – 6:30 PM',
         walk: '1–3 mins from KDK lecture halls',
-        stallsCount: '6 Food Stalls',
-        delivery: 'Supported (RM 2.00 / Free RM 25+)',
+        stallsCount: '2 Verified Vendors',
+        delivery: 'From RM 1.00 (Slower · Normal · Fast)',
         status: 'OPEN NOW · CENTRAL ACADEMIC HUB',
         category: 'academic',
         satQuery: 'Kompleks Dewan Kuliah UTeM Melaka',
-        stalls: ['Warung Bonda', 'Uncle Lim Wok', 'Ayam Gepuk Mak Dara', 'Green Bowl', 'Student Burger Lab', 'Campus Drinks Bar'],
-        signature: 'Nasi Ayam Gepuk Sambal Gesek & Penang Char Kuey Teow'
+        stalls: ['Cafe Abang Mirul Gemok', 'LAPAU LAB', 'Local Wok & Rice', 'Western & Pasta', 'Campus Drinks'],
+        signature: 'Nasi Ayam Gepuk Sambal Gesek, Char Kuey Teow & Pasta'
     },
     'satria': {
         id: 'satria',
@@ -2274,7 +2274,10 @@ function selectMapCafe(cafeKey) {
     if (hoursEl) hoursEl.textContent = cafe.hours;
     if (walkEl) walkEl.textContent = cafe.walk;
     if (stallsCountEl) stallsCountEl.textContent = cafe.stallsCount;
-    if (deliveryEl) deliveryEl.textContent = cafe.delivery;
+    if (deliveryEl) {
+        const q = calculateDeliveryQuote(cafe.courtName || cafe.name, deliverySpot || 'FTMK', 'normal');
+        deliveryEl.textContent = `Slower RM ${q.slowerFee.toFixed(2)} · Normal RM ${q.normalFee.toFixed(2)} · Fast RM ${q.fastFee.toFixed(2)}`;
+    }
     if (statusTextEl) statusTextEl.textContent = cafe.status;
     if (dishEl) dishEl.textContent = cafe.signature;
 

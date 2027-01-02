@@ -454,7 +454,7 @@ $indexBootJson = json_encode([
                 </div>
 
                 <!-- Title & Location -->
-                <h4 class="cafe-detail-title" id="map-cafe-title">Cafe Abang Mirul</h4>
+                <h4 class="cafe-detail-title" id="map-cafe-title">Cafe Abang Mirul Gemok</h4>
                 <div class="cafe-detail-location" id="map-cafe-loc">
                     Kompleks Dewan Kuliah (KDK), Level G
                 </div>
@@ -471,26 +471,25 @@ $indexBootJson = json_encode([
                     </div>
                     <div class="cafe-stat-box">
                         <div class="stat-label">Stalls</div>
-                        <div class="stat-val" id="map-cafe-stalls-count">6 Food Stalls</div>
+                        <div class="stat-val" id="map-cafe-stalls-count">2 Verified Vendors</div>
                     </div>
                     <div class="cafe-stat-box">
                         <div class="stat-label">Delivery</div>
-                        <div class="stat-val" id="map-cafe-delivery">Supported (RM 2.00)</div>
+                        <div class="stat-val" id="map-cafe-delivery">From RM 1.00 (Slower · Normal · Fast)</div>
                     </div>
                 </div>
 
                 <!-- Stalls List -->
                 <div class="cafe-stalls-section">
                     <div class="cafe-stalls-header">
-                        <span>Stalls</span>
-                        <span style="font-size:11px; color:var(--text-muted); font-weight:500;">Verified</span>
+                        <span>Stalls &amp; Specialties</span>
+                        <span style="font-size:11px; color:var(--text-muted); font-weight:500;">Verified · Schedule Available</span>
                     </div>
                     <div class="cafe-stalls-list" id="map-cafe-stalls-list">
-                        <span class="stall-chip">Warung Bonda</span>
-                        <span class="stall-chip">Uncle Lim Wok</span>
-                        <span class="stall-chip">Ayam Gepuk Mak Dara</span>
-                        <span class="stall-chip">Green Bowl</span>
-                        <span class="stall-chip">Student Burger Lab</span>
+                        <span class="stall-chip">Cafe Abang Mirul Gemok</span>
+                        <span class="stall-chip">LAPAU LAB</span>
+                        <span class="stall-chip">Local Wok &amp; Rice</span>
+                        <span class="stall-chip">Western &amp; Pasta</span>
                         <span class="stall-chip">Campus Drinks</span>
                     </div>
                 </div>
@@ -499,7 +498,7 @@ $indexBootJson = json_encode([
                 <div class="cafe-highlight-dish" id="map-cafe-signature">
                     <div>
                         <strong>Popular here:</strong>
-                        <span id="map-cafe-dish-name">Nasi Ayam Gepuk Sambal Gesek &amp; Char Kuey Teow</span>
+                        <span id="map-cafe-dish-name">Nasi Ayam Gepuk Sambal Gesek, Char Kuey Teow &amp; Pasta</span>
                     </div>
                 </div>
             </div>
