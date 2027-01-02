@@ -993,7 +993,6 @@ function createCardHTML(meal) {
                         <span class="product-prep">· ${timeLabel}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px;">
-                        ${allowMenuReview ? `<button type="button" onclick="event.stopPropagation(); openReviewModal('menu', ${menuDbId}, '${safeMenuTitle}', '');" style="background:#fffdf9; border:1px solid #dfd6c3; color:#5b554a; padding:7px 10px; border-radius:8px; font-size:11.5px; font-weight:600; cursor:pointer;" title="Write a review for this delivered dish">Review</button>` : ''}
                         ${!isAvailable
                             ? `<button class="add-cart-btn disabled" type="button" disabled style="opacity:0.6; cursor:not-allowed; background:#8a968c;">Sold out</button>`
                             : `<button class="add-cart-btn ${qtyInBag > 0 ? 'added' : ''}" type="button" onclick="addToBag('${meal.id}', event)">
@@ -1939,16 +1938,13 @@ function openMealModal(mealId) {
         <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 0; border-top:1px solid #e4dccb; border-bottom:1px solid #e4dccb; margin-bottom:14px;">
             <div id="meal-modal-live-price" style="font-size:19px; font-weight:700; color:var(--forest);">RM ${meal.price.toFixed(2)}</div>
             <div style="display:flex; gap:8px; align-items:center;">
-                ${canReviewMenu(menuDbId)
-                    ? `<button type="button" class="btn-outline" onclick="openReviewModal('menu', ${menuDbId}, '${safeMenuTitle}', '')">Write a review</button>`
-                    : `<span style="font-size:11.5px; color:#7a7365;">Order &amp; receive to review</span>`
-                }
                 <button type="button" class="banner-cta" onclick="addMealFromModal('${meal.id}')">Add to bag</button>
             </div>
         </div>
         <div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                 <strong style="font-size:13px; color:var(--forest);">Menu reviews <span id="meal-modal-rev-count" style="color:#686256; font-weight:500;"></span></strong>
+                <span style="font-size:11px; color:#7a7365;">Verified buyers · Rate from completed orders</span>
             </div>
             <div id="meal-modal-reviews-list" style="max-height:170px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
                 <div style="font-size:12px; color:#686256;">Loading reviews...</div>
@@ -1993,7 +1989,7 @@ async function loadMealModalReviews(menuDbId) {
         if (cntEl) cntEl.textContent = '(' + list.length + ')';
         if (avgEl && list.length > 0 && data.average_rating) avgEl.textContent = Number(data.average_rating).toFixed(1);
         if (!list.length) {
-            box.innerHTML = '<div style="font-size:12px; color:#686256; padding:10px; background:#f5f1e8; border-radius:8px;">No reviews for this dish yet. Be the first to review it!</div>';
+            box.innerHTML = '<div style="font-size:12px; color:#686256; padding:10px; background:#f5f1e8; border-radius:8px;">No reviews for this dish yet. Reviews can be submitted from My Orders after your order is completed.</div>';
             return;
         }
         box.innerHTML = list.map(r => {

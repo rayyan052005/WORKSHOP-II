@@ -346,44 +346,36 @@ if ($action === 'submit') {
     }
 
     try {
-        // Strictly enforce: Customers can ONLY review after their order has been delivered
-        $elig = getCustomerDeliveredEligibility($pdo);
-        if (!$elig['is_admin']) {
-            if ($orderCode !== '') {
-                $stOrd = $pdo->prepare("
-                    SELECT id, status, user_id, customer_name
-                    FROM orders
-                    WHERE order_code = :oc
-                    LIMIT 1
-                ");
-                $stOrd->execute(['oc' => $orderCode]);
-                $ordRow = $stOrd->fetch();
-                $isOwner = $ordRow && (
-                    ($userId !== null && (int)($ordRow['user_id'] ?? 0) === $userId) ||
-                    (strtolower(trim((string)($ordRow['customer_name'] ?? ''))) === strtolower($reviewerName))
-                );
-                $isDelivered = $ordRow && in_array(strtolower(trim((string)($ordRow['status'] ?? ''))), ['completed', 'delivered'], true);
-                if (!$isOwner || !$isDelivered) {
-                    http_response_code(403);
-                    echo json_encode([
-                        'success' => false,
-                        'error' => 'You can only leave a review after your order has been delivered.'
-                    ]);
-                    exit;
-                }
-            } else {
-                $allowedList = $targetType === 'menu'
-                    ? $elig['menu_ids']
-                    : ($targetType === 'seller' ? $elig['seller_ids'] : $elig['rider_ids']);
-                if (!in_array($targetId, $allowedList, true)) {
-                    http_response_code(403);
-                    echo json_encode([
-                        'success' => false,
-                        'error' => 'You can only review items, stalls, and riders from your delivered orders.'
-                    ]);
-                    exit;
-                }
-            }
+        // Strictly enforce: Reviews are ONLY allowed for a verified successful (completed/delivered) order
+        if ($orderCode === '') {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'error' => 'Reviews can only be submitted from a completed order in My Orders.'
+            ]);
+            exit;
+        }
+
+        $stOrd = $pdo->prepare("
+            SELECT id, status, user_id, customer_name, items_summary
+            FROM orders
+            WHERE order_code = :oc
+            LIMIT 1
+        ");
+        $stOrd->execute(['oc' => $orderCode]);
+        $ordRow = $stOrd->fetch();
+        $isOwner = $ordRow && (
+            ($userId !== null && (int)($ordRow['user_id'] ?? 0) === $userId) ||
+            (strtolower(trim((string)($ordRow['customer_name'] ?? ''))) === strtolower($reviewerName))
+        );
+        $isDelivered = $ordRow && in_array(strtolower(trim((string)($ordRow['status'] ?? ''))), ['completed', 'delivered'], true);
+        if (!$isOwner || !$isDelivered) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'error' => 'You can only leave a review after your order has been successfully delivered or picked up.'
+            ]);
+            exit;
         }
 
         // Resolve clean target_name from DB if not provided
